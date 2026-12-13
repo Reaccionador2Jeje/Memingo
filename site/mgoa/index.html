@@ -21,7 +21,11 @@ dialog{width:min(520px,calc(100% - 28px));border:1px solid var(--line);border-ra
 @media(max-width:800px){.hero{grid-template-columns:1fr;padding-top:55px;gap:25px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.navlinks{gap:12px}.navlinks a:not(.nav-cta){display:none}.publish{grid-template-columns:1fr}.catalog-head{display:block}.catalog-head p{margin-top:8px}}
 @media(max-width:540px){.wrap{width:min(100% - 28px,1120px)}.nav{height:62px}.hero h1{font-size:56px}.stats{gap:7px}.stat{padding:13px}.stat strong{font-size:22px}.stat span{font-size:10px}.grid{grid-template-columns:1fr}.controls{flex-direction:column}.filter{height:40px}.filters{display:grid;grid-template-columns:repeat(3,1fr)}.catalog-head h2{font-size:29px}.publish{padding:22px}.footer-inner{display:block}.footer-links{margin-top:12px}}
 </style>
-</head>
+<style>
+.account-panel{margin:38px 0;padding:28px;border:1px solid #334155;border-radius:18px;background:linear-gradient(135deg,#141d35,#101827);display:grid;grid-template-columns:1fr auto;gap:18px;align-items:center}
+.account-panel h2{font-size:clamp(1.5rem,3vw,2rem);margin:8px 0}.account-panel p{color:#aab5c9;max-width:650px;line-height:1.6}.account-actions{display:flex;gap:10px;flex-wrap:wrap}.account-actions button{cursor:pointer}.account-note{grid-column:1/-1;color:#8997ad;font-size:.82rem}.account-profile{color:#dce7f8}.account-panel [hidden]{display:none!important}
+@media(max-width:700px){.account-panel{grid-template-columns:1fr}.account-note{grid-column:auto}}
+</style></head>
 <body>
 <header><div class="wrap nav">
 <a class="brand" href="../"><span class="brand-mark">m</span><span>mgoa<span style="color:var(--yellow)">.</span></span></a>
@@ -37,6 +41,11 @@ dialog{width:min(520px,calc(100% - 28px));border:1px solid var(--line);border-ra
 <div class="catalog-head"><div><div class="eyebrow">PACKAGE DIRECTORY</div><h2>Explora el registro.</h2></div><p id="registry-status" role="status">Conectando con MGOA Registry…</p></div>
 <div class="controls"><label class="searchbox"><span class="search-icon" aria-hidden="true"></span><input id="search" type="search" placeholder="Buscar paquetes por nombre o descripción…" autocomplete="off" aria-label="Buscar paquetes"></label><div class="filters" role="group" aria-label="Filtrar paquetes"><button class="filter active" data-filter="all">Todos</button><button class="filter" data-filter="official">Oficiales</button><button class="filter" data-filter="community">Comunidad</button></div></div>
 <div class="resultline" id="result-count">Cargando catálogo…</div><div class="grid" id="package-grid" aria-live="polite"><div class="empty">Cargando paquetes desde el índice oficial…</div></div>
+</section>
+<section class="account-panel" id="developer-account">
+ <div><div class="eyebrow">ATDEV DEVELOPER ID</div><h2>Tu espacio de desarrollador</h2><p id="account-message">Inicia sesión con AtDev Accounts para identificar tus paquetes y gestionar tu perfil de publicador.</p><div id="account-profile" hidden></div></div>
+ <div class="account-actions"><button class="button" id="account-login">Entrar con AtDev Accounts ↗</button><button class="button secondary" id="account-logout" hidden>Cerrar sesión</button></div>
+ <div class="account-note" id="account-note">La autenticación usa OpenID Connect y PKCE. La sesión se mantiene únicamente en esta pestaña.</div>
 </section>
 <section class="publish" id="publish"><div><div class="eyebrow">YOUR PACKAGE. YOUR COMMUNITY.</div><h2>¿Creaste algo útil?</h2><p>Publica tu paquete para que otros desarrolladores puedan instalarlo. MGOA genera el archivo ZIP, calcula su SHA-256 y actualiza el registro comunitario. Necesitarás un token de GitHub con permisos de escritura para el repositorio.</p></div><div style="display:flex;gap:10px;flex-wrap:wrap"><a class="button" href="https://github.com/Reaccionador2Jeje/Memingo/blob/main/docs/MGOA_PUBLISHING.md">Guía para publicar ↗</a><a class="button secondary" href="https://github.com/Reaccionador2Jeje/Memingo">Ver código</a></div></section>
 </main>
@@ -57,7 +66,7 @@ const esc=value=>String(value??"").replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&
 function normalize(name,record,source){
  const versions=record.versions&&typeof record.versions==="object"?record.versions:{};
  const latest=String(record.latest||Object.keys(versions).sort().slice(-1)[0]||"unknown");
- return {name,description:String(record.description||"Sin descripción disponible."),latest,source,approved:source==="official",license:String(record.license||""),homepage:String(record.homepage||record.repository||""),release:versions[latest]||{}};
+ return {name,description:String(record.description||"Sin descripción disponible."),latest,source,approved:source==="official",license:String(record.license||""),homepage:String(record.homepage||record.repository||""),ownerId:record.owner&&record.owner.id?String(record.owner.id):"",release:versions[latest]||{}};
 }
 function render(){
  const query=search.value.trim().toLowerCase();
@@ -105,7 +114,65 @@ async function load(){
   grid.innerHTML='<div class="error">No pudimos conectar con el índice MGOA.<br>Comprueba tu conexión o vuelve a intentarlo más tarde.<br><small>'+esc(error.message)+'</small></div>';
  }
 }
+
+const ATDEV_ISSUER="https://atdev-accounts.cristopheriguaran-7.workers.dev";
+const OIDC_CLIENT_ID="mgoa-registry";
+const OIDC_REDIRECT_URI="https://reaccionador2jeje.github.io/Memingo/mgoa/";
+const accountMessage=document.getElementById("account-message");
+const accountProfile=document.getElementById("account-profile");
+const loginButton=document.getElementById("account-login");
+const logoutButton=document.getElementById("account-logout");
+const accountNote=document.getElementById("account-note");
+const b64url=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/g,"");
+const randomToken=()=>{const bytes=crypto.getRandomValues(new Uint8Array(32));return b64url(bytes);};
+async function sha256(value){return b64url(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value))));}
+function showSignedOut(message){accountMessage.textContent=message;accountProfile.hidden=true;loginButton.hidden=false;logoutButton.hidden=true;}
+function showSignedIn(user){
+ accountMessage.textContent="Conectado mediante AtDev Accounts.";
+ accountProfile.hidden=false;
+ accountProfile.innerHTML='<strong>'+esc(user.name||"Desarrollador")+'</strong> · '+esc(user.email||"")+'<br><small>ID AtDev: '+esc(user.sub)+'</small>';
+ loginButton.hidden=true;logoutButton.hidden=false;
+ const owned=packages.filter(pkg=>String(pkg.ownerId||"")===String(user.sub)).length;
+ accountNote.textContent=owned+" paquetes comunitarios vinculados a esta cuenta. La publicación y edición desde el panel se habilitarán en la siguiente fase del servicio MGOA.";
+}
+async function loadAccount(){
+ const params=new URLSearchParams(location.search);
+ const code=params.get("code"), returnedState=params.get("state"), error=params.get("error");
+ if(error){history.replaceState({},document.title,location.pathname);showSignedOut("AtDev Accounts no autorizó la conexión: "+(params.get("error_description")||error));return;}
+ if(code){
+  const savedState=sessionStorage.getItem("mgoa_oidc_state"), verifier=sessionStorage.getItem("mgoa_oidc_verifier");
+  sessionStorage.removeItem("mgoa_oidc_state");sessionStorage.removeItem("mgoa_oidc_verifier");
+  history.replaceState({},document.title,location.pathname);
+  if(!savedState||returnedState!==savedState||!verifier){showSignedOut("La respuesta de inicio de sesión no coincide. Inténtalo otra vez.");return;}
+  try{
+   const body=new URLSearchParams({grant_type:"authorization_code",client_id:OIDC_CLIENT_ID,code,redirect_uri:OIDC_REDIRECT_URI,code_verifier:verifier});
+   const tokenResponse=await fetch(ATDEV_ISSUER+"/oauth/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body});
+   const tokens=await tokenResponse.json();if(!tokenResponse.ok||!tokens.access_token)throw new Error(tokens.error_description||tokens.error||"No se pudo obtener el token.");
+   sessionStorage.setItem("mgoa_access_token",tokens.access_token);
+  }catch(e){showSignedOut("No se pudo completar el inicio de sesión: "+e.message);return;}
+ }
+ const accessToken=sessionStorage.getItem("mgoa_access_token");
+ if(!accessToken){showSignedOut("Inicia sesión con AtDev Accounts para acceder al espacio de desarrollador.");return;}
+ try{
+  const response=await fetch(ATDEV_ISSUER+"/oauth/userinfo",{headers:{Authorization:"Bearer "+accessToken}});
+  const user=await response.json();if(!response.ok||!user.sub)throw new Error("La sesión expiró o no es válida.");
+  showSignedIn(user);
+ }catch(e){sessionStorage.removeItem("mgoa_access_token");showSignedOut(e.message);}
+}
+loginButton.addEventListener("click",async()=>{
+ loginButton.disabled=true;loginButton.textContent="Conectando…";
+ try{
+  const state=randomToken(),verifier=randomToken(),challenge=await sha256(verifier);
+  sessionStorage.setItem("mgoa_oidc_state",state);sessionStorage.setItem("mgoa_oidc_verifier",verifier);
+  const url=new URL(ATDEV_ISSUER+"/oauth/authorize");
+  url.search=new URLSearchParams({response_type:"code",client_id:OIDC_CLIENT_ID,redirect_uri:OIDC_REDIRECT_URI,scope:"openid profile email",state,code_challenge:challenge,code_challenge_method:"S256"}).toString();
+  location.assign(url.toString());
+ }catch(e){loginButton.disabled=false;loginButton.textContent="Entrar con AtDev Accounts ↗";accountMessage.textContent=e.message;}
+});
+logoutButton.addEventListener("click",()=>{sessionStorage.removeItem("mgoa_access_token");showSignedOut("Has cerrado la sesión de MGOA.");});
+
 load();
+loadAccount();
 })();
 </script>
 </body>
