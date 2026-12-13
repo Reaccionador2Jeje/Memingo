@@ -81,7 +81,6 @@ jobs:
           echo '%_signature gpg' > "$HOME/.rpmmacros"
           echo "%_gpg_name $GPG_KEY_ID" >> "$HOME/.rpmmacros"
           echo '%_gpg_path /home/runner/.gnupg' >> "$HOME/.rpmmacros"
-          echo '%__gpg_sign_cmd %{__gpg} --batch --yes --pinentry-mode loopback --passphrase %{?__gpg_passphrase} --no-armor --no-secmem-warning -u "%{_gpg_name}" -sbo %{__signature_filename} %{__plaintext_filename}' >> "$HOME/.rpmmacros"
           for package in dist/*.rpm; do
             rpmsign --define "_gpg_passphrase $GPG_PASSPHRASE" --addsign "$package"
           done
