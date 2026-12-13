@@ -1,0 +1,3 @@
+borrow "hello-memes"
+
+greet("Memingo")
