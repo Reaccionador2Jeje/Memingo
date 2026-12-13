@@ -58,3 +58,37 @@ mgoa add cool-kit
 ```
 
 The installer resolves the archive through the public index and verifies its SHA-256 digest.
+
+
+## Standalone applications (Linux and macOS)
+
+Packages may optionally declare executable commands in their manifest:
+
+```toml
+[package]
+name = "hello-command"
+version = "0.1.0"
+entry = "main.mgo"
+
+[executables]
+hello-command = "main.mgo"
+```
+
+Install a command-line application separately from project dependencies:
+
+```bash
+mgoa install-app hello-command
+```
+
+By default, MGOA installs the package under `~/.local/share/mgoa/apps/` and creates command launchers under `~/.local/bin/`. Add `~/.local/bin` to your `PATH` if needed. The launcher runs the declared Memingo source file through the installed `memingo` command.
+
+For a machine-wide installation, use `sudo mgoa install-app hello-command --system`. System applications are stored under `/usr/local/lib/mgoa/apps/` and launchers under `/usr/local/bin/`.
+
+Manage standalone applications with:
+
+```bash
+mgoa apps
+mgoa remove-app hello-command
+```
+
+This is distinct from `mgoa add`, which installs a library into the current project's `.memingo/packages/`. A package without an `[executables]` table remains a project dependency, not a terminal command. MGOA refuses to overwrite an existing command that it does not already own.
