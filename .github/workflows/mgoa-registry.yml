@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - "packages/**"
+      - "memingo/mgoa_cli.py"
+      - "memingo/mgoa.py"
       - "scripts/build-registry.py"
       - ".github/workflows/mgoa-registry.yml"
   workflow_dispatch:
