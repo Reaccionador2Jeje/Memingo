@@ -614,6 +614,18 @@ def install_app(spec, registry_url=None, system=False):
     destination = data_root / name / version
     bin_root.mkdir(parents=True, exist_ok=True)
     data_root.mkdir(parents=True, exist_ok=True)
+    owner_file = data_root / name / "installed.json"
+    previous = {}
+    if owner_file.is_file():
+        try:
+            previous = json.loads(owner_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            previous = {}
+    # Check every command before changing any installed files.
+    for command in commands:
+        wrapper = bin_root / command
+        if (wrapper.exists() or wrapper.is_symlink()) and command not in previous.get("commands", {}):
+            raise PackageError(f"Command '{command}' already exists: refusing to overwrite it")
     if destination.exists():
         shutil.rmtree(destination)
     _copy_package(source, destination)
@@ -622,17 +634,6 @@ def install_app(spec, registry_url=None, system=False):
     wrappers = []
     for command, relative in commands.items():
         wrapper = bin_root / command
-        if wrapper.exists() or wrapper.is_symlink():
-            # Never overwrite commands that were not installed by this package.
-            owner_file = data_root / name / "installed.json"
-            previous = {}
-            if owner_file.is_file():
-                try:
-                    previous = json.loads(owner_file.read_text(encoding="utf-8"))
-                except (OSError, json.JSONDecodeError):
-                    previous = {}
-            if command not in previous.get("commands", {}):
-                raise PackageError(f"Command '{command}' already exists: refusing to overwrite it")
         entry_path = destination / relative
         script = (
             "#!/bin/sh\n"
@@ -672,7 +673,7 @@ def list_apps(system=False):
 
 def remove_app(name, system=False):
     name = _validate_package_name(name)
-    data_root, _ = _app_install_paths(system)
+    data_root, bin_root = _app_install_paths(system)
     package_root = data_root / name
     record_path = package_root / "installed.json"
     if not record_path.is_file():
@@ -681,10 +682,14 @@ def remove_app(name, system=False):
         record = json.loads(record_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise PackageError(f"Cannot read installation record for '{name}': {error}")
-    for command, wrapper_value in record.get("commands", {}).items():
-        wrapper = Path(wrapper_value)
-        if wrapper.is_file() and wrapper.read_text(encoding="utf-8", errors="replace").startswith("#!/bin/sh\n"):
-            wrapper.unlink()
+    for command in record.get("commands", {}):
+        _validate_package_name(command, "executable command")
+        wrapper = bin_root / command
+        # Only remove the exact launcher path MGOA owns in this installation scope.
+        if wrapper.is_file() and not wrapper.is_symlink():
+            content = wrapper.read_text(encoding="utf-8", errors="replace")
+            if content.startswith("#!/bin/sh\n") and str(package_root) in content:
+                wrapper.unlink()
     shutil.rmtree(package_root)
     return True
 
