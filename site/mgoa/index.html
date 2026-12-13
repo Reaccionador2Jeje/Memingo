@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10131d">
+  <meta name="description" content="Discover and install community packages for the Memingo programming language with MGOA.">
+  <title>MGOA Registry — Memingo</title>
+  <link rel="stylesheet" href="./assets/registry.css">
+  <script src="./assets/registry.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="MGOA Registry home"><span class="brand-mark">m</span><span>MGOA<span class="muted"> Registry</span></span></a>
+    <nav><a href="#packages">Packages</a><a href="#publish">Publish</a><a href="https://github.com/Reaccionador2Jeje/Memingo" target="_blank" rel="noreferrer">GitHub ↗</a></nav>
+  </header>
+  <main>
+    <section class="hero">
+      <div class="eyebrow"><span class="pulse"></span> THE OFFICIAL MEMINGO PACKAGE REGISTRY</div>
+      <h1>Build something<br><span>based.</span></h1>
+      <p class="hero-copy">Discover useful packages for Memingo projects. Search the community registry, inspect releases and install with MGOA.</p>
+      <form id="search-form" class="search" role="search">
+        <span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Search packages, tools, utilities…" autocomplete="off" aria-label="Search packages">
+        <kbd>/</kbd>
+      </form>
+      <div class="hero-meta"><span id="package-count">Loading packages…</span><span>·</span><span>Open package index</span></div>
+    </section>
+    <section id="packages" class="catalog">
+      <div class="section-heading"><div><div class="eyebrow">EXPLORE THE ECOSYSTEM</div><h2>Packages</h2></div><div class="filters" role="group" aria-label="Filter packages"><button class="filter active" data-filter="all">All</button><button class="filter" data-filter="official">Official</button><button class="filter" data-filter="community">Community</button></div></div>
+      <div id="status" class="status" role="status">Loading the registry index…</div>
+      <div id="package-grid" class="package-grid" aria-live="polite"></div>
+    </section>
+    <section id="publish" class="publish">
+      <div><div class="eyebrow">SHARE YOUR WORK</div><h2>Ship a package.<br><span>Help the ecosystem grow.</span></h2><p>Publish a Memingo project or reusable package directly from your terminal. Releases are versioned, checksummed and listed in the community catalog.</p></div>
+      <div class="terminal"><div class="terminal-bar"><i></i><i></i><i></i><span>terminal</span></div><pre><code><span class="prompt">$</span> export MGOA_PUBLISH_TOKEN=…
+<span class="prompt">$</span> mgoa publish .
+<span class="success">✓</span> Package archive created
+<span class="success">✓</span> SHA-256 checksum generated
+<span class="success">✓</span> Registry index updated</code></pre><a href="https://github.com/Reaccionador2Jeje/Memingo/blob/main/docs/MGOA_PUBLISHING.md" target="_blank" rel="noreferrer">Read publishing guide ↗</a></div>
+    </section>
+    <section class="install">
+      <div><div class="eyebrow">GET STARTED</div><h2>One command away.</h2><p>Install a package in your current Memingo project.</p></div>
+      <div class="install-command"><code>mgoa add <span id="install-example">hello-memes</span></code><button id="copy-command" type="button">Copy</button></div>
+    </section>
+  </main>
+  <footer><a class="brand" href="./"><span class="brand-mark">m</span><span>MGOA Registry</span></a><span>Part of the Memingo ecosystem · Built by AtDev</span><a href="./index.json">Registry JSON ↗</a></footer>
+  <dialog id="package-dialog" class="package-dialog"><button class="dialog-close" id="dialog-close" aria-label="Close">×</button><div id="package-detail"></div></dialog>
+</body>
+</html>
