@@ -1,3 +1,1 @@
-borrow "hello-memes"
-
-greet("Memingo")
+spill "Hello from Memingo! MGOA installed this command successfully."
