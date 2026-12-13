@@ -30,8 +30,8 @@ def sha512(path):
 
 
 def build_apt_repository(output, version, packages):
-    if not shutil.which("dpkg-scanpackages"):
-        print("APT repository: dpkg-scanpackages is required (install dpkg-dev)", file=sys.stderr)
+    if not shutil.which("dpkg-scanpackages") or not shutil.which("apt-ftparchive"):
+        print("APT repository: dpkg-scanpackages and apt-ftparchive are required (install dpkg-dev and apt-utils)", file=sys.stderr)
         return False
 
     pool = output / "apt" / "pool" / "main" / "m" / "memingo"
@@ -50,29 +50,24 @@ def build_apt_repository(output, version, packages):
     with packages_file.open("rb") as source, gzip.open(str(packages_file) + ".gz", "wb") as target:
         shutil.copyfileobj(source, target)
 
-    now = subprocess.check_output(["date", "-Ru"], text=True).strip()
     release = distribution / "Release"
-    lines = [
-        "Origin: Memingo",
-        "Label: Memingo",
-        "Suite: stable",
-        "Codename: stable",
-        f"Date: {now}",
-        "Architectures: amd64",
-        "Components: main",
-        "Description: Memingo APT package repository",
-        "",
+    # apt-ftparchive generates checksum sections in the format APT expects.
+    release_config = [
+        "-o", "APT::FTPArchive::Release::Origin=Memingo",
+        "-o", "APT::FTPArchive::Release::Label=Memingo",
+        "-o", "APT::FTPArchive::Release::Suite=stable",
+        "-o", "APT::FTPArchive::Release::Codename=stable",
+        "-o", "APT::FTPArchive::Release::Architectures=amd64",
+        "-o", "APT::FTPArchive::Release::Components=main",
+        "-o", "APT::FTPArchive::Release::Description=Memingo APT package repository",
     ]
-    hash_lines = []
-    for algorithm, function in (("SHA256", sha256), ("SHA512", sha512)):
-        hash_lines.append(f"{algorithm}:")
-        for relative in sorted(distribution.rglob("*")):
-            if not relative.is_file() or relative.name in {"Release", "Release.gpg", "InRelease"}:
-                continue
-            relative_path = relative.relative_to(distribution).as_posix()
-            hash_lines.append(f" {function(relative)} {relative.stat().st_size} {relative_path}")
-    lines.extend(hash_lines)
-    release.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with release.open("w", encoding="utf-8") as stream:
+        subprocess.run(
+            ["apt-ftparchive", *release_config, "release", "."],
+            cwd=distribution,
+            stdout=stream,
+            check=True,
+        )
     return True
 
 
