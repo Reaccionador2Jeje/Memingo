@@ -55,7 +55,18 @@ def package_record(package_directory, base_url):
             bundle.write(source, relative.as_posix())
 
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    package_type = str(package.get("type", "library")).strip().lower()
+    if package_type not in {"library", "application", "tool"}:
+        raise SystemExit(f"Invalid package type {package_type!r} for {name}")
+    executables = manifest.get("executables", {})
+    if package_type in {"application", "tool"} and (not isinstance(executables, dict) or not executables):
+        raise SystemExit(f"{name} is a {package_type} but declares no [executables]")
+    if package_type == "library" and executables:
+        raise SystemExit(f"{name} is a library but declares [executables]")
+
     record = {
+        "type": package_type,
+        "executables": executables if package_type in {"application", "tool"} else {},
         "description": str(package.get("description", "")),
         "latest": version,
         "versions": {
