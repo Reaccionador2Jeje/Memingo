@@ -683,7 +683,7 @@ def remove_app(name, system=False):
         raise PackageError(f"Cannot read installation record for '{name}': {error}")
     for command, wrapper_value in record.get("commands", {}).items():
         wrapper = Path(wrapper_value)
-        if wrapper.is_file() and wrapper.read_text(encoding="utf-8", errors="replace").startswith("#!/bin/sh\\n"):
+        if wrapper.is_file() and wrapper.read_text(encoding="utf-8", errors="replace").startswith("#!/bin/sh\n"):
             wrapper.unlink()
     shutil.rmtree(package_root)
     return True
