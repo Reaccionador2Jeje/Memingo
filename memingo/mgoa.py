@@ -565,6 +565,130 @@ def install_project(project_directory=".", registry_url=None, frozen=True):
     return installed
 
 
+def _app_install_paths(system=False):
+    """Return the data and executable directories for standalone MGOA apps."""
+    if os.name == "nt":
+        raise PackageError("Standalone MGOA applications are currently supported on Linux and macOS.")
+    if system:
+        if hasattr(os, "geteuid") and os.geteuid() != 0:
+            raise PackageError("System installation requires administrator privileges. Re-run with sudo.")
+        return Path("/usr/local/lib/mgoa/apps"), Path("/usr/local/bin")
+    data_home = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
+    bin_home = Path(os.environ.get("MGOA_BIN_DIR", Path.home() / ".local/bin"))
+    return data_home / "mgoa/apps", bin_home
+
+
+def install_app(spec, registry_url=None, system=False):
+    """Install a package's declared [executables] into the user's command PATH."""
+    data_root, bin_root = _app_install_paths(system)
+    resolved = resolve_package(spec, registry_url)
+    source = resolved.path
+    manifest_path = source / MANIFEST
+    if not manifest_path.is_file():
+        manifest_path = source / "package.toml"
+    metadata = _load_toml(manifest_path)
+    package = metadata.get("package")
+    if not isinstance(package, dict):
+        raise PackageError("Package is missing a [package] section")
+    name = _validate_package_name(package.get("name"))
+    version = _validate_version(package.get("version"))
+    executables = metadata.get("executables", {})
+    if not isinstance(executables, dict) or not executables:
+        raise PackageError(
+            f"Package '{name}' does not declare [executables]. "
+            "Libraries should be installed with 'mgoa add' inside a project."
+        )
+    commands = {}
+    for command, relative in executables.items():
+        _validate_package_name(command, "executable command")
+        if not isinstance(relative, str) or not relative:
+            raise PackageError(f"Executable '{command}' must point to a .mgo file")
+        entry = (source / relative).resolve()
+        source_root = source.resolve()
+        if entry.suffix.lower() != ".mgo" or (entry != source_root and source_root not in entry.parents):
+            raise PackageError(f"Executable '{command}' has an unsafe entry path: {relative}")
+        if not entry.is_file():
+            raise PackageError(f"Executable entry does not exist: {relative}")
+        commands[command] = relative
+
+    destination = data_root / name / version
+    bin_root.mkdir(parents=True, exist_ok=True)
+    data_root.mkdir(parents=True, exist_ok=True)
+    if destination.exists():
+        shutil.rmtree(destination)
+    _copy_package(source, destination)
+
+    import shlex
+    wrappers = []
+    for command, relative in commands.items():
+        wrapper = bin_root / command
+        if wrapper.exists() or wrapper.is_symlink():
+            # Never overwrite commands that were not installed by this package.
+            owner_file = data_root / name / "installed.json"
+            previous = {}
+            if owner_file.is_file():
+                try:
+                    previous = json.loads(owner_file.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    previous = {}
+            if command not in previous.get("commands", {}):
+                raise PackageError(f"Command '{command}' already exists: refusing to overwrite it")
+        entry_path = destination / relative
+        script = (
+            "#!/bin/sh\n"
+            f"exec memingo run {shlex.quote(str(entry_path))} \"$@\"\n"
+        )
+        temporary = wrapper.with_name(wrapper.name + ".mgoa-tmp")
+        temporary.write_text(script, encoding="utf-8")
+        temporary.chmod(0o755)
+        temporary.replace(wrapper)
+        wrappers.append(str(wrapper))
+
+    record = {
+        "name": name, "version": version, "scope": "system" if system else "user",
+        "commands": {command: str(bin_root / command) for command in commands},
+        "entries": commands,
+    }
+    (data_root / name / "installed.json").write_text(
+        json.dumps(record, indent=2) + "\n", encoding="utf-8"
+    )
+    return {"name": name, "version": version, "commands": sorted(commands), "wrappers": wrappers}
+
+
+def list_apps(system=False):
+    data_root, _ = _app_install_paths(system)
+    results = []
+    if not data_root.is_dir():
+        return results
+    for record_path in sorted(data_root.glob("*/installed.json")):
+        try:
+            record = json.loads(record_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(record, dict):
+            results.append(record)
+    return results
+
+
+def remove_app(name, system=False):
+    name = _validate_package_name(name)
+    data_root, _ = _app_install_paths(system)
+    package_root = data_root / name
+    record_path = package_root / "installed.json"
+    if not record_path.is_file():
+        raise PackageError(f"Standalone application '{name}' is not installed in this scope")
+    try:
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise PackageError(f"Cannot read installation record for '{name}': {error}")
+    for command, wrapper_value in record.get("commands", {}).items():
+        wrapper = Path(wrapper_value)
+        if wrapper.is_file() and wrapper.read_text(encoding="utf-8", errors="replace").startswith("#!/bin/sh\\n"):
+            wrapper.unlink()
+    shutil.rmtree(package_root)
+    return True
+
+
 def search_registry(query="", registry_url=None):
     registry = _load_registry(registry_url)
     packages, approved_registry = _registry_packages(registry)
