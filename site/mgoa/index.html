@@ -123,7 +123,7 @@ const accountProfile=document.getElementById("account-profile");
 const loginButton=document.getElementById("account-login");
 const logoutButton=document.getElementById("account-logout");
 const accountNote=document.getElementById("account-note");
-const b64url=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/g,"");
+const b64url=bytes=>btoa(String.fromCharCode(...bytes)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/g,"");
 const randomToken=()=>{const bytes=crypto.getRandomValues(new Uint8Array(32));return b64url(bytes);};
 async function sha256(value){return b64url(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value))));}
 function showSignedOut(message){accountMessage.textContent=message;accountProfile.hidden=true;loginButton.hidden=false;logoutButton.hidden=true;}
