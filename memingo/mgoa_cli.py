@@ -9,7 +9,7 @@ from .cli import (
 from .completion import mgoa_completion
 from .mgoa import (
     PackageError, add_package, install_project, list_installed, package_info,
-    publish_package, publish_to_mirror, remove_package, search_registry,
+    publish_package, publish_to_mirror, remove_package, search_registry,\n    install_app, list_apps, remove_app,
 )
 
 
@@ -61,6 +61,15 @@ def main(argv=None):
     publish_parser.add_argument("--repository", help="Mirror repository (default: MGOA_PUBLISH_REPOSITORY)")
     publish_parser.add_argument("--branch", help="Mirror branch (default: MGOA_PUBLISH_BRANCH or main)")
     publish_parser.add_argument("--base-url", help="Public mirror base URL (default: GitHub Pages URL)")
+
+    app_install_parser = subparsers.add_parser("install-app", help="Install a standalone executable package")
+    app_install_parser.add_argument("spec", help="Package name or name@version")
+    app_install_parser.add_argument("--system", action="store_true", help="Install globally under /usr/local (requires root)")
+    app_remove_parser = subparsers.add_parser("remove-app", help="Remove a standalone executable package")
+    app_remove_parser.add_argument("name")
+    app_remove_parser.add_argument("--system", action="store_true")
+    apps_parser = subparsers.add_parser("apps", help="List standalone applications installed by MGOA")
+    apps_parser.add_argument("--system", action="store_true")
 
     completion_parser = subparsers.add_parser("completion", help="Print shell completion scripts")
     completion_parser.add_argument("shell", choices=("bash", "zsh", "fish"))
@@ -144,6 +153,28 @@ def main(argv=None):
                     for package in packages
                 ],
             )
+            return 0
+        if args.command == "install-app":
+            installed = install_app(args.spec, args.registry, system=args.system)
+            heading("Application installed", f"{installed['name']}@{installed['version']}")
+            for command in installed["commands"]:
+                success(f"Command available: {command}")
+            if not args.system:
+                info("If the command is not found, add ~/.local/bin to PATH.")
+            return 0
+        if args.command == "remove-app":
+            remove_app(args.name, system=args.system)
+            success(f"Removed standalone application {args.name}")
+            return 0
+        if args.command == "apps":
+            applications = list_apps(system=args.system)
+            if not applications:
+                info("No standalone applications installed")
+                return 0
+            table(["package", "version", "commands"], [
+                [item.get("name", "?"), item.get("version", "?"), ", ".join(item.get("commands", {}).keys())]
+                for item in applications
+            ])
             return 0
         if args.command == "add":
             installed = add_package(args.project, args.spec, args.registry)
