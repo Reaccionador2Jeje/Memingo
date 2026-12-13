@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#11110f">
+<meta name="description" content="MGOA Registry: descubre, instala y publica paquetes para el lenguaje Memingo.">
+<meta property="og:title" content="MGOA Registry — Memingo">
+<meta property="og:description" content="El registro de paquetes de Memingo. Discover. Install. Publish.">
+<title>MGOA Registry — Memingo</title>
+<style>
+:root{color-scheme:dark;--bg:#11110f;--panel:#191916;--panel2:#20201b;--line:#33332c;--muted:#a6a69a;--text:#f4f1e8;--yellow:#e8f27a;--green:#b7e3a1;--red:#ff806e;--radius:18px;font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--text);min-height:100vh}a{color:inherit;text-decoration:none}button,input{font:inherit}.wrap{width:min(1120px,calc(100% - 40px));margin:auto}
+header{border-bottom:1px solid var(--line);position:sticky;top:0;background:#11110feF;backdrop-filter:blur(16px);z-index:10}.nav{height:72px;display:flex;align-items:center;justify-content:space-between;gap:24px}.brand{display:flex;align-items:center;gap:11px;font-weight:850;letter-spacing:-.04em;font-size:20px}.brand-mark{width:34px;height:34px;border-radius:11px;background:var(--yellow);color:#171711;display:grid;place-items:center;font-weight:950;font-size:20px}.navlinks{display:flex;align-items:center;gap:24px;color:var(--muted);font-size:14px}.navlinks a:hover{color:var(--text)}.nav-cta{border:1px solid var(--line);padding:10px 14px;border-radius:999px;color:var(--text)}
+.hero{padding:78px 0 48px;display:grid;grid-template-columns:1.15fr .85fr;gap:44px;align-items:end}.eyebrow{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--yellow);font-weight:800}.hero h1{font-size:clamp(48px,8vw,88px);line-height:.94;letter-spacing:-.075em;margin:18px 0}.hero h1 span{color:var(--yellow)}.lead{color:var(--muted);font-size:18px;line-height:1.6;max-width:560px}.hero-note{border:1px solid var(--line);background:linear-gradient(145deg,#20201b,#151512);border-radius:var(--radius);padding:24px}.hero-note .prompt{font-size:12px;color:var(--muted);margin-bottom:15px}.terminal-line{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--green);font-size:14px;line-height:1.9;overflow-wrap:anywhere}.terminal-line span{color:var(--yellow)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:12px 0 54px}.stat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}.stat strong{display:block;font-size:27px;letter-spacing:-.05em}.stat span{font-size:12px;color:var(--muted)}
+.catalog{padding:24px 0 88px}.catalog-head{display:flex;justify-content:space-between;align-items:end;gap:20px;margin-bottom:24px}.catalog-head h2{font-size:34px;letter-spacing:-.055em;margin:8px 0 0}.catalog-head p{color:var(--muted);margin:0}.controls{display:flex;gap:10px;margin:24px 0 18px}.searchbox{flex:1;position:relative}.searchbox input{width:100%;height:48px;background:var(--panel);border:1px solid var(--line);border-radius:12px;color:var(--text);padding:0 16px 0 44px;outline:none}.searchbox input:focus{border-color:var(--yellow)}.search-icon{position:absolute;left:16px;top:15px;width:14px;height:14px;border:2px solid var(--muted);border-radius:50%}.search-icon:after{content:"";position:absolute;width:6px;height:2px;background:var(--muted);right:-5px;bottom:-3px;transform:rotate(45deg)}.filters{display:flex;gap:7px;flex-wrap:wrap}.filter{border:1px solid var(--line);background:transparent;color:var(--muted);padding:0 15px;border-radius:999px;cursor:pointer}.filter.active{background:var(--yellow);border-color:var(--yellow);color:#161610;font-weight:800}.resultline{font-size:12px;color:var(--muted);margin:18px 0}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:19px;display:flex;flex-direction:column;min-height:218px;transition:transform .18s,border-color .18s}.card:hover{transform:translateY(-3px);border-color:#77775d}.card-top{display:flex;justify-content:space-between;align-items:center;gap:10px}.pkg-icon{width:38px;height:38px;border-radius:12px;background:var(--panel2);display:grid;place-items:center;color:var(--yellow);font-weight:900;font-size:18px}.tag{font-size:10px;text-transform:uppercase;letter-spacing:.08em;border:1px solid var(--line);padding:5px 8px;border-radius:999px;color:var(--muted)}.tag.official{color:var(--green);border-color:#496244}.card h3{font-size:19px;margin:17px 0 6px;letter-spacing:-.035em}.card p{color:var(--muted);font-size:13px;line-height:1.55;margin:0 0 18px}.card-foot{margin-top:auto;display:flex;justify-content:space-between;align-items:center;gap:10px}.version{font:12px ui-monospace,monospace;color:var(--muted)}.details{border:0;background:transparent;color:var(--yellow);font-size:12px;font-weight:800;cursor:pointer;padding:7px 0}.empty,.error{border:1px dashed var(--line);border-radius:16px;padding:34px;text-align:center;color:var(--muted);grid-column:1/-1}.error{color:#ffad9f}
+.publish{border:1px solid var(--line);background:var(--panel);border-radius:var(--radius);padding:30px;margin:0 0 72px;display:grid;grid-template-columns:1fr auto;align-items:center;gap:24px}.publish h2{margin:8px 0;font-size:28px;letter-spacing:-.05em}.publish p{color:var(--muted);line-height:1.6;margin:0;max-width:650px}.button{display:inline-flex;align-items:center;justify-content:center;border-radius:999px;padding:13px 18px;background:var(--yellow);color:#171711;font-weight:850;font-size:13px;white-space:nowrap}.button.secondary{background:transparent;color:var(--text);border:1px solid var(--line)}
+footer{border-top:1px solid var(--line);padding:25px 0;color:var(--muted);font-size:12px}.footer-inner{display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap}.footer-links{display:flex;gap:18px}
+dialog{width:min(520px,calc(100% - 28px));border:1px solid var(--line);border-radius:20px;background:#191916;color:var(--text);padding:0;box-shadow:0 24px 90px #0009}dialog::backdrop{background:#000b;backdrop-filter:blur(4px)}.modal{padding:25px}.modal-head{display:flex;justify-content:space-between;align-items:center}.close{border:1px solid var(--line);background:transparent;color:var(--text);border-radius:10px;width:36px;height:36px;cursor:pointer}.modal h2{font-size:30px;letter-spacing:-.05em;margin:18px 0 8px}.modal p{color:var(--muted);line-height:1.6}.meta{display:flex;gap:8px;flex-wrap:wrap;margin:15px 0}.codebox{display:flex;gap:10px;align-items:center;background:#0d0d0b;border:1px solid var(--line);padding:12px;border-radius:10px;margin-top:10px}.codebox code{font:12px ui-monospace,monospace;overflow-wrap:anywhere;flex:1}.copy{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:8px;padding:7px 10px;cursor:pointer;font-size:11px}
+@media(max-width:800px){.hero{grid-template-columns:1fr;padding-top:55px;gap:25px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.navlinks{gap:12px}.navlinks a:not(.nav-cta){display:none}.publish{grid-template-columns:1fr}.catalog-head{display:block}.catalog-head p{margin-top:8px}}
+@media(max-width:540px){.wrap{width:min(100% - 28px,1120px)}.nav{height:62px}.hero h1{font-size:56px}.stats{gap:7px}.stat{padding:13px}.stat strong{font-size:22px}.stat span{font-size:10px}.grid{grid-template-columns:1fr}.controls{flex-direction:column}.filter{height:40px}.filters{display:grid;grid-template-columns:repeat(3,1fr)}.catalog-head h2{font-size:29px}.publish{padding:22px}.footer-inner{display:block}.footer-links{margin-top:12px}}
+</style>
+</head>
+<body>
+<header><div class="wrap nav">
+<a class="brand" href="../"><span class="brand-mark">m</span><span>mgoa<span style="color:var(--yellow)">.</span></span></a>
+<nav class="navlinks" aria-label="Navegación"><a href="#packages">Explorar</a><a href="#publish">Publicar</a><a href="https://github.com/Reaccionador2Jeje/Memingo/blob/main/docs/MGOA_PUBLISHING.md">Documentación</a><a class="nav-cta" href="https://github.com/Reaccionador2Jeje/Memingo">GitHub ↗</a></nav>
+</div></header>
+<main class="wrap">
+<section class="hero">
+<div><div class="eyebrow">THE MEMINGO PACKAGE REGISTRY</div><h1>DISCOVER.<br><span>INSTALL.</span><br>PUBLISH.</h1><p class="lead">El hogar de los paquetes de Memingo. Encuentra herramientas creadas por la comunidad, instala dependencias y comparte tus propios proyectos.</p></div>
+<div class="hero-note"><div class="prompt">~/your-project · terminal</div><div class="terminal-line"><span>$</span> mgoa search math</div><div class="terminal-line"><span>$</span> mgoa add mathkit</div><div class="terminal-line" style="color:var(--muted)">✓ Package installed</div><div class="terminal-line" style="color:var(--muted)">✓ SHA-256 verified</div></div>
+</section>
+<section class="stats" aria-label="Estadísticas del registro"><div class="stat"><strong id="total-count">—</strong><span>Paquetes disponibles</span></div><div class="stat"><strong id="official-count">—</strong><span>Paquetes oficiales</span></div><div class="stat"><strong id="community-count">—</strong><span>Paquetes comunitarios</span></div></section>
+<section class="catalog" id="packages">
+<div class="catalog-head"><div><div class="eyebrow">PACKAGE DIRECTORY</div><h2>Explora el registro.</h2></div><p id="registry-status" role="status">Conectando con MGOA Registry…</p></div>
+<div class="controls"><label class="searchbox"><span class="search-icon" aria-hidden="true"></span><input id="search" type="search" placeholder="Buscar paquetes por nombre o descripción…" autocomplete="off" aria-label="Buscar paquetes"></label><div class="filters" role="group" aria-label="Filtrar paquetes"><button class="filter active" data-filter="all">Todos</button><button class="filter" data-filter="official">Oficiales</button><button class="filter" data-filter="community">Comunidad</button></div></div>
+<div class="resultline" id="result-count">Cargando catálogo…</div><div class="grid" id="package-grid" aria-live="polite"><div class="empty">Cargando paquetes desde el índice oficial…</div></div>
+</section>
+<section class="publish" id="publish"><div><div class="eyebrow">YOUR PACKAGE. YOUR COMMUNITY.</div><h2>¿Creaste algo útil?</h2><p>Publica tu paquete para que otros desarrolladores puedan instalarlo. MGOA genera el archivo ZIP, calcula su SHA-256 y actualiza el registro comunitario. Necesitarás un token de GitHub con permisos de escritura para el repositorio.</p></div><div style="display:flex;gap:10px;flex-wrap:wrap"><a class="button" href="https://github.com/Reaccionador2Jeje/Memingo/blob/main/docs/MGOA_PUBLISHING.md">Guía para publicar ↗</a><a class="button secondary" href="https://github.com/Reaccionador2Jeje/Memingo">Ver código</a></div></section>
+</main>
+<footer><div class="wrap footer-inner"><span>© Memingo · MGOA Registry · AtDev</span><div class="footer-links"><a href="../">Memingo</a><a href="https://github.com/Reaccionador2Jeje/Memingo">GitHub</a><a href="https://github.com/Reaccionador2Jeje/Memingo/blob/main/docs/MGOA_PUBLISHING.md">Publicar paquetes</a></div></div></footer>
+<dialog id="package-dialog"><div class="modal"><div class="modal-head"><span class="eyebrow">PACKAGE DETAILS</span><button class="close" id="close-dialog" aria-label="Cerrar">✕</button></div><div id="modal-content"></div></div></dialog>
+<script>
+(function(){
+"use strict";
+const INDEX_URL="./index.json";
+const grid=document.getElementById("package-grid");
+const search=document.getElementById("search");
+const resultCount=document.getElementById("result-count");
+const status=document.getElementById("registry-status");
+const dialog=document.getElementById("package-dialog");
+let packages=[];
+let filter="all";
+const esc=value=>String(value??"").replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
+function normalize(name,record,source){
+ const versions=record.versions&&typeof record.versions==="object"?record.versions:{};
+ const latest=String(record.latest||Object.keys(versions).sort().slice(-1)[0]||"unknown");
+ return {name,description:String(record.description||"Sin descripción disponible."),latest,source,approved:source==="official",license:String(record.license||""),homepage:String(record.homepage||record.repository||""),release:versions[latest]||{}};
+}
+function render(){
+ const query=search.value.trim().toLowerCase();
+ const visible=packages.filter(pkg=>(filter==="all"||pkg.source===filter)&&(!query||[pkg.name,pkg.description,pkg.license].join(" ").toLowerCase().includes(query)));
+ resultCount.textContent=visible.length+" de "+packages.length+" paquetes";
+ if(!visible.length){grid.innerHTML='<div class="empty">No encontramos paquetes con esa búsqueda. Prueba con otro término.</div>';return;}
+ grid.innerHTML=visible.map(pkg=>'<article class="card"><div class="card-top"><span class="pkg-icon">'+esc(pkg.name.slice(0,1).toUpperCase())+'</span><span class="tag '+(pkg.approved?"official":"")+'">'+(pkg.approved?"Oficial":"Comunidad")+'</span></div><h3>'+esc(pkg.name)+'</h3><p>'+esc(pkg.description)+'</p><div class="card-foot"><span class="version">v'+esc(pkg.latest)+'</span><button class="details" data-package="'+esc(pkg.name)+'">Ver paquete ↗</button></div></article>').join("");
+ grid.querySelectorAll("[data-package]").forEach(button=>button.addEventListener("click",()=>showDetails(button.dataset.package)));
+}
+function showDetails(name){
+ const pkg=packages.find(item=>item.name===name);if(!pkg)return;
+ const command="mgoa add "+pkg.name;
+ const sha=pkg.release.sha256||"No disponible";
+ const archive=pkg.release.archive||"";
+ document.getElementById("modal-content").innerHTML='<h2>'+esc(pkg.name)+'</h2><p>'+esc(pkg.description)+'</p><div class="meta"><span class="tag '+(pkg.approved?"official":"")+'">'+(pkg.approved?"Catálogo oficial":"Paquete comunitario")+'</span><span class="tag">v'+esc(pkg.latest)+'</span>'+(pkg.license?'<span class="tag">'+esc(pkg.license)+'</span>':"")+'</div><div class="eyebrow">INSTALL COMMAND</div><div class="codebox"><code>'+esc(command)+'</code><button class="copy" data-copy="'+esc(command)+'">Copiar</button></div><div class="eyebrow" style="margin-top:20px">SHA-256</div><div class="codebox"><code>'+esc(sha)+'</code><button class="copy" data-copy="'+esc(sha)+'">Copiar</button></div>'+(archive?'<p><a class="details" href="'+esc(archive)+'" target="_blank" rel="noopener">Abrir archivo del paquete ↗</a></p>':"")+(pkg.homepage?'<p><a class="details" href="'+esc(pkg.homepage)+'" target="_blank" rel="noopener">Página del proyecto ↗</a></p>':"");
+ dialog.showModal();
+ dialog.querySelectorAll("[data-copy]").forEach(button=>button.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(button.dataset.copy);button.textContent="Copiado ✓";}catch(e){button.textContent="No disponible";}}));
+}
+document.getElementById("close-dialog").addEventListener("click",()=>dialog.close());
+dialog.addEventListener("click",event=>{if(event.target===dialog)dialog.close();});
+document.querySelectorAll("[data-filter]").forEach(button=>button.addEventListener("click",()=>{filter=button.dataset.filter;document.querySelectorAll("[data-filter]").forEach(item=>item.classList.toggle("active",item===button));render();}));
+search.addEventListener("input",render);
+async function load(){
+ try{
+  const response=await fetch(INDEX_URL,{cache:"no-store"});
+  if(!response.ok)throw new Error("HTTP "+response.status);
+  const data=await response.json();
+  if(!data||typeof data!=="object")throw new Error("Índice no válido");
+  const official=data.approved&&data.approved.packages&&typeof data.approved.packages==="object"?data.approved.packages:{};
+  const community=data.packages&&typeof data.packages==="object"?data.packages:{};
+  const seen=new Set();
+  packages=[];
+  for(const [name,record] of Object.entries(official)){if(record&&typeof record==="object"){packages.push(normalize(name,record,"official"));seen.add(name);}}
+  for(const [name,record] of Object.entries(community)){if(record&&typeof record==="object"&&!seen.has(name))packages.push(normalize(name,record,"community"));}
+  packages.sort((a,b)=>a.name.localeCompare(b.name));
+  const officialCount=packages.filter(pkg=>pkg.source==="official").length;
+  document.getElementById("total-count").textContent=packages.length;
+  document.getElementById("official-count").textContent=officialCount;
+  document.getElementById("community-count").textContent=packages.length-officialCount;
+  status.textContent="Índice actualizado · "+new Date().toLocaleDateString("es-CL");
+  render();
+ }catch(error){
+  status.textContent="No se pudo cargar el índice";
+  resultCount.textContent="Registro temporalmente no disponible";
+  grid.innerHTML='<div class="error">No pudimos conectar con el índice MGOA.<br>Comprueba tu conexión o vuelve a intentarlo más tarde.<br><small>'+esc(error.message)+'</small></div>';
+ }
+}
+load();
+})();
+</script>
+</body>
+</html>
