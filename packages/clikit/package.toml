@@ -1,4 +1,5 @@
 [package]
+type = "library"
 name = "clikit"
 version = "0.1.0"
 entry = "main.mgo"
