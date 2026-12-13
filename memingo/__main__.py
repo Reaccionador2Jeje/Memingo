@@ -472,7 +472,37 @@ def update_self() -> int:
     temporary = tempfile.TemporaryDirectory(prefix="memingo-update-")
     script_path = Path(temporary.name) / script_name
     try:
-        urllib.request.urlretrieve(base_url + "/" + script_name, script_path)
+        # GitHub's /raw endpoint redirects to raw.githubusercontent.com. Prefer
+        # the final host directly, then fall back to the canonical GitHub URL.
+        download_urls = [
+            f"https://raw.githubusercontent.com/Reaccionador2Jeje/Memingo/main/site/downloads/{script_name}",
+            base_url + "/" + script_name,
+        ]
+        download_error = None
+        downloaded = False
+        for download_url in download_urls:
+            for attempt in range(3):
+                try:
+                    request = urllib.request.Request(
+                        download_url,
+                        headers={"User-Agent": f"Memingo/{__version__}"},
+                    )
+                    with urllib.request.urlopen(request, timeout=30) as response:
+                        script_path.write_bytes(response.read())
+                    downloaded = True
+                    break
+                except Exception as exception:
+                    download_error = exception
+                    if attempt < 2:
+                        time.sleep(1 + attempt)
+            if downloaded:
+                break
+        if not downloaded:
+            raise RuntimeError(
+                "could not download the update installer from GitHub "
+                f"(tried {len(download_urls)} URLs, 3 attempts each): {download_error}"
+            )
+
         if os.name == "nt":
             command = ["powershell.exe", "-ExecutionPolicy", "Bypass", "-File", str(script_path)]
         else:
