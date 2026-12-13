@@ -60,6 +60,43 @@ def write_project(root, name="app"):
 
 
 class MgoaTests(unittest.TestCase):
+    def test_install_and_remove_standalone_app(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            package = write_package(root, "hello-command")
+            (package / "memingo.toml").write_text(
+                '[package]\nname = "hello-command"\nversion = "0.1.0"\nentry = "main.mgo"\n'
+                '[executables]\nhello-command = "main.mgo"\n',
+                encoding="utf-8",
+            )
+            data_home = root / "data"
+            bin_home = root / "bin"
+            import os
+            old_data = os.environ.get("XDG_DATA_HOME")
+            old_bin = os.environ.get("MGOA_BIN_DIR")
+            os.environ["XDG_DATA_HOME"] = str(data_home)
+            os.environ["MGOA_BIN_DIR"] = str(bin_home)
+            try:
+                from memingo.mgoa import install_app, list_apps, remove_app
+                installed = install_app(str(package))
+                wrapper = bin_home / "hello-command"
+                self.assertEqual(installed["commands"], ["hello-command"])
+                self.assertTrue(wrapper.is_file())
+                self.assertTrue(os.access(wrapper, os.X_OK))
+                self.assertEqual(list_apps()[0]["name"], "hello-command")
+                remove_app("hello-command")
+                self.assertFalse(wrapper.exists())
+                self.assertFalse((data_home / "mgoa/apps/hello-command").exists())
+            finally:
+                if old_data is None:
+                    os.environ.pop("XDG_DATA_HOME", None)
+                else:
+                    os.environ["XDG_DATA_HOME"] = old_data
+                if old_bin is None:
+                    os.environ.pop("MGOA_BIN_DIR", None)
+                else:
+                    os.environ["MGOA_BIN_DIR"] = old_bin
+
     def test_local_package_publish_install_and_borrow(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
