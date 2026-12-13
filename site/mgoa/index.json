@@ -3,240 +3,282 @@
   "approved": {
     "packages": {
       "clikit": {
+        "type": "library",
+        "executables": {},
         "description": "Terminal messages, progress bars and byte formatting",
         "latest": "0.1.0",
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/clikit-0.1.0.zip",
-            "sha256": "18fad7a2f3be6ff99de4434a5df305636b7b16e8d1f082e92ef94eb9e1a8f5c5"
+            "sha256": "83f6fb824c70c47745de282beec9088969b9d6f939487486bddff53df698b746"
           }
         },
         "license": "BSD-3-Clause",
         "homepage": "https://github.com/Reaccionador2Jeje/Memingo"
       },
       "color": {
+        "type": "library",
+        "executables": {},
         "description": "Hex and RGB conversion, luminance and color tweaks",
         "latest": "0.1.0",
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/color-0.1.0.zip",
-            "sha256": "1380ea2305f20f154855b46b4f13338af23822ea946b6889e3c609af799e5170"
+            "sha256": "64b8224a04fd8bfb065a2f79166e74f029efadabf18b0332d00c5c4d55a9343a"
           }
         },
         "license": "BSD-3-Clause",
         "homepage": "https://github.com/Reaccionador2Jeje/Memingo"
       },
       "csvkit": {
+        "type": "library",
+        "executables": {},
         "description": "Parse, build and query simple CSV data",
         "latest": "0.1.0",
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/csvkit-0.1.0.zip",
-            "sha256": "6d40cd98df92783ffdd15f1ef342102e6436f4bfffa5c35595852e464d58d720"
+            "sha256": "5ed5fa1106313d9696d76807e270fc505c4e1c74f3d76773be4b0f0fcfb0f493"
           }
         },
         "license": "BSD-3-Clause",
         "homepage": "https://github.com/Reaccionador2Jeje/Memingo"
       },
       "envkit": {
+        "type": "library",
+        "executables": {},
         "description": "Typed environment variable helpers",
         "latest": "0.1.0",
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/envkit-0.1.0.zip",
-            "sha256": "5af3560ccbead31b09400ea661b4d0f4b4723a03b97e391c1f016a5e994bc4f9"
+            "sha256": "7f1bba9fdc64a88e92a10d11f12705631550297d7578461dc886f8f049bd6616"
           }
         },
         "license": "BSD-3-Clause",
         "homepage": "https://github.com/Reaccionador2Jeje/Memingo"
       },
       "filekit": {
+        "type": "library",
+        "executables": {},
         "description": "JSON, line and text helpers for project files",
         "latest": "0.1.0",
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/filekit-0.1.0.zip",
-            "sha256": "f5aa10c8bd70f202799639e11922ca94b4eb6acf7634ac4dae3eb42e8c4b7831"
+            "sha256": "ffc85fb76a9229aec5915f5c972ea5a3764a48d42235d3994a3c7b7df6a8a3dd"
           }
         },
         "license": "BSD-3-Clause",
         "homepage": "https://github.com/Reaccionador2Jeje/Memingo"
       },
       "gamekit": {
+        "type": "library",
+        "executables": {},
         "description": "Health, XP, dice and loot helpers for games",
         "latest": "0.1.0",
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/gamekit-0.1.0.zip",
-            "sha256": "aca6b977faae3398d0fe109553d015197fcb9e38db7c44c9894dd4b8d6400a87"
+            "sha256": "25a840125d95dc34f4012eee40bca2deea4ea1f3fc4c038005659050a6a33ca3"
           }
         },
         "license": "BSD-3-Clause",
         "homepage": "https://github.com/Reaccionador2Jeje/Memingo"
       },
       "hello-memes": {
+        "type": "application",
+        "executables": {
+          "hello-memes": "cli.mgo"
+        },
         "description": "Tiny approved package with a greeting ritual and a terminal command",
         "latest": "0.1.0",
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/hello-memes-0.1.0.zip",
-            "sha256": "3eda514afd63ff584faa020d7a88176b0155bf6deccd0251db3e90c058c300a5"
+            "sha256": "de55e40e12258d3452f6e32b63c7e8c9cc17815364c0fbe82e5658f915759a41"
           }
         },
         "license": "BSD-3-Clause",
         "homepage": "https://github.com/Reaccionador2Jeje/Memingo"
       },
       "jsonkit": {
+        "type": "library",
+        "executables": {},
         "description": "Safe paths, merging and filtering for JSON objects",
         "latest": "0.1.0",
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/jsonkit-0.1.0.zip",
-            "sha256": "678e17698176733433cb0f27f17d032c9583876e18747973c0a7c9ddd91c7c8b"
+            "sha256": "09c82267ec78176e22eb30b26c531d38f992683db2916390603545ffefc73cc1"
           }
         },
         "license": "BSD-3-Clause",
         "homepage": "https://github.com/Reaccionador2Jeje/Memingo"
       },
       "listkit": {
+        "type": "library",
+        "executables": {},
         "description": "Chunking, flattening, lookups and object helpers for lists",
         "latest": "0.1.0",
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/listkit-0.1.0.zip",
-            "sha256": "564514f34849bc47c18984b9b7a6d2020851538930ed452f3c98a8b51ec88b59"
+            "sha256": "387fd5f7811850f1de26e1a779c6b79901c32a8f03b281e6e19e0e4e1e2b3ae9"
           }
         },
         "license": "BSD-3-Clause",
         "homepage": "https://github.com/Reaccionador2Jeje/Memingo"
       },
       "markdown": {
+        "type": "library",
+        "executables": {},
         "description": "Markdown builders for headings, lists, links and code",
         "latest": "0.1.0",
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/markdown-0.1.0.zip",
-            "sha256": "3ac05643f50094a2cbe4003656f6ea8b107f019b54f920b623202c91ac26c8ee"
+            "sha256": "4f1caacb3912f97ef00a14ff3caffc8d1cc89167c7ce86f7caac88f156d9f5b4"
           }
         },
         "license": "BSD-3-Clause",
         "homepage": "https://github.com/Reaccionador2Jeje/Memingo"
       },
       "mathkit": {
+        "type": "library",
+        "executables": {},
         "description": "Numbers, primes, factorials and integer helpers",
         "latest": "0.1.0",
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/mathkit-0.1.0.zip",
-            "sha256": "2b437df0557a1e380077753be50534860808d3577992bee32a66b6e88b50ce2d"
+            "sha256": "7555354d44ad42c48ad2e3ef92128278e09e278781fe7e8b3312f0ed6d5c7cdf"
           }
         },
         "license": "BSD-3-Clause",
         "homepage": "https://github.com/Reaccionador2Jeje/Memingo"
       },
       "memes": {
+        "type": "library",
+        "executables": {},
         "description": "Meme case, hype and based-or-cringe helpers",
         "latest": "0.1.0",
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/memes-0.1.0.zip",
-            "sha256": "2cc0db3bfa7489055248480887c546c61f129ace9a01ab30a71d6edb25422078"
+            "sha256": "6febfa5eb75810bcf38928ff5aad4d2be3508ab0e5836c68a4fbadcea7b084e1"
           }
         },
         "license": "BSD-3-Clause",
         "homepage": "https://github.com/Reaccionador2Jeje/Memingo"
       },
       "randomkit": {
+        "type": "library",
+        "executables": {},
         "description": "Picks, samples, dice and random helpers",
         "latest": "0.1.0",
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/randomkit-0.1.0.zip",
-            "sha256": "47e67aa0790254aa65121f32a89b341435e4f562821e06946ee74464fde37a4d"
+            "sha256": "d12f9e2d842e8336dd28ad420a4281b3dd5cc930053c9be5256b31fdfa9acfa9"
           }
         },
         "license": "BSD-3-Clause",
         "homepage": "https://github.com/Reaccionador2Jeje/Memingo"
       },
       "statkit": {
+        "type": "library",
+        "executables": {},
         "description": "Averages, medians, variance and percentile helpers",
         "latest": "0.1.0",
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/statkit-0.1.0.zip",
-            "sha256": "50feb466e1e2e3f1981b520d45b4cbab72017044126054f0d19d0655b6b8e38e"
+            "sha256": "d67036a096ff1a5c14b5429380cfd93ee4443d6b38df48ff6cc5013319dc3588"
           }
         },
         "license": "BSD-3-Clause",
         "homepage": "https://github.com/Reaccionador2Jeje/Memingo"
       },
       "stringkit": {
+        "type": "library",
+        "executables": {},
         "description": "Slugs, initials, padding, truncation and text helpers",
         "latest": "0.1.0",
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/stringkit-0.1.0.zip",
-            "sha256": "08306dfb2e18d0eddb3d304f1bdb9bd99ef0d11de266e806cb20b8c7b1b572a8"
+            "sha256": "272cefe660be17fb797083b4d2acf8b8810661794a10fc1649d21e4ac42a92d7"
           }
         },
         "license": "BSD-3-Clause",
         "homepage": "https://github.com/Reaccionador2Jeje/Memingo"
       },
       "template": {
+        "type": "library",
+        "executables": {},
         "description": "Tiny text templates, wrapping and HTML escaping",
         "latest": "0.1.0",
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/template-0.1.0.zip",
-            "sha256": "d8c2b3f15a727b7c04c389fa1f83473f71af12feca229b050e58ede278a203b0"
+            "sha256": "6798e061637a78ccbcda3386128175ce2685d3c74f44a60dbc6b3e565c676e3c"
           }
         },
         "license": "BSD-3-Clause",
         "homepage": "https://github.com/Reaccionador2Jeje/Memingo"
       },
       "testing": {
+        "type": "library",
+        "executables": {},
         "description": "Small expectation and summary helpers for Memingo tests",
         "latest": "0.1.0",
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/testing-0.1.0.zip",
-            "sha256": "4bea8bf61c181648d04e436adad958238d8fc17be686396c63512366a0c1588a"
+            "sha256": "e7aa5ed91f14e4d7c78a439316de1ab36e09ad1cb9274299dfe53f8bf873bd14"
           }
         },
         "license": "BSD-3-Clause",
         "homepage": "https://github.com/Reaccionador2Jeje/Memingo"
       },
       "timekit": {
+        "type": "library",
+        "executables": {},
         "description": "Timestamps, durations and weekday helpers",
         "latest": "0.1.0",
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/timekit-0.1.0.zip",
-            "sha256": "25745556285b80d7ba668a43360c772dd7df25703889c2356848d0aa2a609122"
+            "sha256": "286b73b26b51aa90c43b62974a6f5998208f0794c7b6bd5d5ef4fff45a02499f"
           }
         },
         "license": "BSD-3-Clause",
         "homepage": "https://github.com/Reaccionador2Jeje/Memingo"
       },
       "uuidkit": {
+        "type": "library",
+        "executables": {},
         "description": "Short ids, tokens and UUID validation",
         "latest": "0.1.0",
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/uuidkit-0.1.0.zip",
-            "sha256": "41a3f69c8dfe2b94eb4de794a20cae3296d364a88f388f27c2dee7c75652b464"
+            "sha256": "a2727f8c8bc6c11c52c8a4771de50d90bf0716a0fd3da435292e850dbbbe0f88"
           }
         },
         "license": "BSD-3-Clause",
         "homepage": "https://github.com/Reaccionador2Jeje/Memingo"
       },
       "validate": {
+        "type": "library",
+        "executables": {},
         "description": "Email, URL, number, color and password validators",
         "latest": "0.1.0",
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/validate-0.1.0.zip",
-            "sha256": "f1da3f353cd299dd7cbe82836aedbbe2cf042e19a69843e6c4a4ec2e06b8f947"
+            "sha256": "11823cc3c410e6384cca19595558772625568cb43af5e44bd5605cc5a05362e2"
           }
         },
         "license": "BSD-3-Clause",
