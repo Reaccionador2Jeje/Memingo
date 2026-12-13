@@ -4,7 +4,7 @@ MEMINGO_COMMANDS = (
 )
 
 MGOA_COMMANDS = (
-    "search info list add install update remove publish completion",
+    "search info list add install install-app update remove remove-app apps publish completion",
 )
 
 
