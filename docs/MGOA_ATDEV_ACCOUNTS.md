@@ -1,6 +1,6 @@
 # MGOA Registry + AtDev Accounts
 
-MGOA Registry uses AtDev Accounts as its developer identity provider.
+MGOA Registry uses AtDev Accounts as its developer identity provider and authenticated package-publishing service.
 
 ## OIDC application
 
@@ -12,37 +12,58 @@ MGOA Registry uses AtDev Accounts as its developer identity provider.
 - Flow: Authorization Code + PKCE (S256)
 - Scopes: `openid profile email`
 
-The AtDev Accounts Worker registers this exact client and redirect URI when the authorization request arrives. The Memingo GitHub Pages origin is already included in the AtDev Accounts Worker CORS allowlist.
+The Worker registers this exact client and redirect URI when the authorization request arrives. The Memingo GitHub Pages origin is included in the AtDev Accounts Worker CORS allowlist.
 
-## Current implementation
+## Registry API
 
-The MGOA Registry page provides:
-- Sign in with AtDev Accounts.
-- PKCE verifier and state generation.
-- Authorization-code exchange using the public client.
-- User profile lookup through the OIDC userinfo endpoint.
-- Sign out for the current browser tab.
-- Developer identity display and ownership-aware package counting for registry records that contain an `owner.id`.
+The public MGOA index is served by:
 
-The browser keeps the short-lived access token in `sessionStorage` only. It is not written to localStorage, project files, or the package registry.
+```text
+GET https://atdev-accounts.cristopheriguaran-7.workers.dev/api/mgoa/registry
+```
+
+The endpoint merges the curated GitHub Pages catalog with community packages stored in the AtDev Accounts PostgreSQL database. The Memingo CLI uses this endpoint by default. Public browsing and installation do not require an account.
+
+Authenticated endpoints:
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/mgoa/packages/mine` | List packages owned by the signed-in AtDev user |
+| `POST` | `/api/mgoa/packages` | Register a package or publish a new version |
+| `GET` | `/api/mgoa/packages/{name}/{version}/archive` | Download a public release archive |
+
+The publishing endpoints require an AtDev Accounts access token issued to the `mgoa-registry` client. The Worker validates the JWT signature, issuer, audience, expiry, token use and the `openid profile` scopes before using the immutable AtDev subject ID as the package owner.
+
+## Website sign-in and publishing
+
+The MGOA website:
+
+- Signs in through Authorization Code + PKCE (S256).
+- Keeps the short-lived access token in `sessionStorage` for the current tab only.
+- Displays the signed-in AtDev identity and the number of packages owned by that account.
+- Enables the package-publishing form only while signed in.
+- Sends the ZIP archive and package metadata directly to the AtDev Accounts Worker over HTTPS. The browser never receives a GitHub publishing token or database credential.
+
+A package upload contains metadata (`name`, `version`, `description`, `type`, `license`, `homepage`, and `executables`) plus a ZIP archive of up to 8 MiB. Applications and tools must declare at least one executable command. Each command maps to a safe `.mgo` path.
+
+## Ownership and release rules
+
+- The owner is the immutable AtDev user ID from the verified access token, stored as `owner.id` in the public registry.
+- Only the owner can publish a new version or update metadata for their community package.
+- Official catalog names cannot be claimed by community publishers.
+- Existing community package names cannot be taken over by another account.
+- A package version is immutable. Publishing an already-used name/version is rejected; publish a new version instead.
+- The Worker calculates SHA-256 from the uploaded bytes. The registry publishes the digest and a public archive endpoint.
+- The CLI verifies the downloaded archive checksum and checks that the archive's package name, version and declared executable commands match the registry metadata before creating global command wrappers.
+
+The AtDev Accounts Worker creates the `mgoa_packages` and `mgoa_releases` tables automatically in the configured PostgreSQL database.
 
 ## Deployment
 
-After pushing changes to `Reaccionador2Jeje/atdev-accounts`, deploy the updated `worker/` project so the `mgoa-registry` OAuth client registration is active.
+After pushing changes to `Reaccionador2Jeje/atdev-accounts`, deploy the updated `worker/` project. The existing Hyperdrive binding and GitHub Pages CORS origin are reused; no GitHub publishing token is exposed to the browser.
 
-The Memingo website is served from `site/`; its GitHub Pages deployment must finish before testing the new sign-in UI.
+The Memingo website is served from `site/`; wait for its GitHub Pages deployment before testing the publishing form.
 
-## Next phase: authenticated publishing API
+## CLI publishing
 
-The current change establishes developer identity only. It does not yet enable publishing or editing packages from the website.
-
-The next implementation must add a server-side MGOA publishing API that:
-1. Validates AtDev Accounts access tokens against the issuer, audience/client ID, expiry and required scopes.
-2. Stores the GitHub publishing credential only as a server-side secret; never expose it to browser JavaScript.
-3. Creates package releases and updates `site/mgoa/index.json` through GitHub's API.
-4. Records the immutable AtDev user ID in each community package's `owner.id`.
-5. Allows only the recorded owner (or an authorized MGOA administrator) to publish new versions or update package metadata.
-6. Rejects official package-name collisions and immutable version/checksum conflicts.
-7. Validates package metadata, archive size and SHA-256 before publication.
-
-Do not enable publishing controls until that server-side API is deployed and configured. Public package browsing and installation remain independent of sign-in.
+The existing `mgoa publish` command remains available for maintainers who publish directly to the GitHub Pages mirror. It still requires `MGOA_PUBLISH_TOKEN` with Contents write permission. This is separate from the AtDev Accounts website publishing API.
