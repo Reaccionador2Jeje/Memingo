@@ -295,11 +295,14 @@ mgoa search
 mgoa info hello-memes
 mgoa list
 mgoa add hello-memes
+mgoa login
+mgoa whoami
+mgoa logout
 mgoa install
 mgoa update
 ```
 
-`memingo install`, `memingo update`, `memingo add`, `mgoa install` and `mgoa add` create the project scaffolding and `memingo.toml` automatically when they are missing. An existing manifest is never overwritten. Use `memingo manifest` to create just the missing manifest for the current directory.
+`memingo install`, `memingo update`, `memingo add`, `mgoa install` (without a package name) and `mgoa add` create the project scaffolding and `memingo.toml` automatically when they are missing. An existing manifest is never overwritten. Use `memingo manifest` to create just the missing manifest for the current directory.
 
 ## Package manager (mgoa)
 
@@ -311,19 +314,21 @@ The default registry is the curated Memingo registry, but packages do not need t
 - direct HTTP(S) package archive URLs, with optional `#sha256=<digest>` pinning
 
 ```bash
+mgoa login
+mgoa whoami
+mgoa logout
 mgoa search
 mgoa info hello-memes
 mgoa list
 mgoa add hello-memes
-mgoa add ./mypackage
-mgoa add ./mypackage.zip
-mgoa add https://example.com/packages/mypackage-1.0.0.zip
-mgoa add https://example.com/packages/mypackage-1.0.0.zip#sha256=<digest>
+mgoa install hello-command
 mgoa install
 mgoa update
 mgoa remove hello-memes
 mgoa publish ./mypackage
 ```
+
+Use `mgoa login` to connect the CLI to AtDev Accounts through the system browser (OAuth 2.0 Authorization Code + PKCE). The short-lived session is stored privately in your user config directory, outside the project. Use `mgoa whoami` to inspect the connected identity and `mgoa logout` to remove the local session. Use `mgoa install <package>` to install its declared commands globally; `mgoa install` without a package name continues to install the current project's dependencies. See [AtDev Accounts integration](docs/MGOA_ATDEV_ACCOUNTS.md).
 
 `mgoa info <package>` shows the registry metadata and every published version. `mgoa list` shows the packages recorded in `memingo.toml` and `memingo.lock.json`, including source, approval and install status.
 
