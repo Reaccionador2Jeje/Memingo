@@ -3,7 +3,7 @@
 from . import __version__
 
 
-DEFAULT_REGISTRY = "https://reaccionador2jeje.github.io/Memingo/mgoa/index.json"
+DEFAULT_REGISTRY = "https://atdev-accounts.cristopheriguaran-7.workers.dev/api/mgoa/registry"
 DEFAULT_MANIFEST = "memingo.toml"
 DEFAULT_LOCKFILE = "memingo.lock.json"
 DEFAULT_ENTRY = "main.mgo"
