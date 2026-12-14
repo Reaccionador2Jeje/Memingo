@@ -97,6 +97,64 @@ class MgoaTests(unittest.TestCase):
                 else:
                     os.environ["MGOA_BIN_DIR"] = old_bin
 
+    def test_registry_install_creates_every_declared_global_command(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            package = write_package(root, "multi-tool")
+            commands = {"multi-tool": "main.mgo", "say-hi": "main.mgo"}
+            (package / "memingo.toml").write_text(
+                '[package]\nname = "multi-tool"\nversion = "0.1.0"\nentry = "main.mgo"\n'
+                '[executables]\nmulti-tool = "main.mgo"\nsay-hi = "main.mgo"\n',
+                encoding="utf-8",
+            )
+            archive = publish_package(package, root / "dist")
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            import os
+            old_data = os.environ.get("XDG_DATA_HOME")
+            old_bin = os.environ.get("MGOA_BIN_DIR")
+            os.environ["XDG_DATA_HOME"] = str(root / "data")
+            os.environ["MGOA_BIN_DIR"] = str(root / "bin")
+            try:
+                with serve_directory(root) as base:
+                    registry = root / "registry.json"
+                    registry.write_text(json.dumps({
+                        "packages": {
+                            "multi-tool": {
+                                "description": "A package with multiple commands",
+                                "type": "tool",
+                                "executables": commands,
+                                "latest": "0.1.0",
+                                "versions": {
+                                    "0.1.0": {
+                                        "archive": f"{base}/dist/{archive.name}",
+                                        "sha256": digest,
+                                        "executables": commands,
+                                    }
+                                },
+                            }
+                        }
+                    }), encoding="utf-8")
+                    from memingo.mgoa import install_app, remove_app
+                    installed = install_app("multi-tool", f"{base}/registry.json")
+                    self.assertEqual(installed["commands"], ["multi-tool", "say-hi"])
+                    for command in commands:
+                        wrapper = root / "bin" / command
+                        self.assertTrue(wrapper.is_file())
+                        self.assertTrue(os.access(wrapper, os.X_OK))
+                        self.assertIn("memingo run", wrapper.read_text(encoding="utf-8"))
+                    remove_app("multi-tool")
+                    self.assertFalse((root / "bin" / "multi-tool").exists())
+                    self.assertFalse((root / "bin" / "say-hi").exists())
+            finally:
+                if old_data is None:
+                    os.environ.pop("XDG_DATA_HOME", None)
+                else:
+                    os.environ["XDG_DATA_HOME"] = old_data
+                if old_bin is None:
+                    os.environ.pop("MGOA_BIN_DIR", None)
+                else:
+                    os.environ["MGOA_BIN_DIR"] = old_bin
+
     def test_local_package_publish_install_and_borrow(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
