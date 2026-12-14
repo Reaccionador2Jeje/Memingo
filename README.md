@@ -44,9 +44,9 @@ Lists and objects can span multiple lines, including trailing commas.
 
 ## MGOA package manager
 
-MGOA installs packages from the public GitHub Pages mirror and can publish a Memingo project or package with `mgoa publish .`. Configure `MGOA_PUBLISH_TOKEN` with Contents: write access to the Memingo repository before publishing. Published archives, SHA-256 checksums and the community package index are committed to `site/mgoa/`; GitHub Pages deploys them automatically from the main branch. Official packages remain curated separately from community publications.
+MGOA installs packages from the AtDev Accounts-backed registry. Sign in with `mgoa login`, inspect your account with `mgoa whoami`, and publish a package with `mgoa publish .`. CLI publishing uses OAuth 2.0 Authorization Code + PKCE and ties each community package to its AtDev account owner. The website can also publish from [MGOA Registry](https://reaccionador2jeje.github.io/Memingo/mgoa/). The legacy GitHub Pages mirror remains available through `mgoa publish --mirror` for maintainers.
 
-See [MGOA publishing documentation](docs/MGOA_PUBLISHING.md) for setup, security and registry details. For local `.mgo` dependencies, see [MGOA local modules](docs/MGOA_LOCAL_MODULES.md).
+See [MGOA publishing documentation](docs/MGOA_PUBLISHING.md) and [AtDev Accounts integration](docs/MGOA_ATDEV_ACCOUNTS.md) for setup, security and registry details. For local `.mgo` dependencies, see [MGOA local modules](docs/MGOA_LOCAL_MODULES.md).
 
 ## Memingo Language Server
 
