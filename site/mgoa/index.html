@@ -101,7 +101,7 @@ function render(){
 }
 function showDetails(name){
  const pkg=packages.find(item=>item.name===name);if(!pkg)return;
- const isRunnable=pkg.type==="application"||pkg.type==="tool";
+ const isRunnable=pkg.type==="application"||pkg.type==="tool"||Object.keys(pkg.executables||{}).length>0;
  const command=isRunnable?"mgoa install "+pkg.name:"mgoa add "+pkg.name;
  const sha=pkg.release.sha256||"No disponible";
  const archive=pkg.release.archive||"";
