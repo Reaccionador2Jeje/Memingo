@@ -42,8 +42,10 @@ def main(argv=None):
     add_parser.add_argument("--project", default=".")
     add_parser.add_argument("--registry", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
 
-    install_parser = subparsers.add_parser("install", help="Install project dependencies")
-    install_parser.add_argument("directory", nargs="?", default=".")
+    install_parser = subparsers.add_parser("install", help="Install a package command globally, or project dependencies when no package is given")
+    install_parser.add_argument("spec", nargs="?", help="Package name or name@version; omit to install project dependencies")
+    install_parser.add_argument("--project", default=".", help="Project directory when no package is specified")
+    install_parser.add_argument("--system", action="store_true", help="Install commands for all users under /usr/local (requires root)")
     install_parser.add_argument("--registry", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
 
     update_parser = subparsers.add_parser("update", help="Update project dependencies")
@@ -183,9 +185,19 @@ def main(argv=None):
             success(f"{installed['name']}@{installed['version']}")
             return 0
         if args.command == "install":
-            installed = install_project(args.directory, args.registry)
-            heading("Dependencies installed", str(len(installed)))
-            success(f"{len(installed)} package(s) ready")
+            if args.spec:
+                installed = install_app(args.spec, args.registry, system=args.system)
+                heading("Application installed", f"{installed['name']}@{installed['version']}")
+                for command in installed["commands"]:
+                    success(f"Command available globally: {command}")
+                if not args.system:
+                    info("Ensure ~/.local/bin is in PATH to run the command from any directory.")
+            else:
+                if args.system:
+                    raise PackageError("--system requires a package name; use 'mgoa install <package> --system'.")
+                installed = install_project(args.project, args.registry)
+                heading("Dependencies installed", str(len(installed)))
+                success(f"{len(installed)} package(s) ready")
             return 0
         if args.command == "update":
             installed = install_project(args.directory, args.registry, frozen=False)
