@@ -119,3 +119,13 @@ footer { min-height: 260px; padding: 60px 4vw 30px; display: grid; grid-template
   .search-button { display: none; }.keyword-grid { grid-template-columns: 1fr; }.wiki-grid { grid-template-columns: 1fr; }.command-tabs { width: 100%; }.command-tabs button { flex: 1; padding: 0 8px; }.command-line { grid-template-columns: 24px 1fr 62px; }.copy-button { font-size: 11px; }.community-posts article h3 { font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; }.ticker-track { animation: none; }.button { transition: none; } }
+
+
+.one-line-install { margin-top: 34px; padding: 28px; display: grid; grid-template-columns: .8fr 1.2fr; gap: 28px; border: 1px solid var(--ink); background: var(--yellow); }
+.one-line-install h3 { margin: 10px 0; font-size: clamp(22px, 3vw, 34px); line-height: 1.05; }
+.one-line-install p:not(.eyebrow) { max-width: 420px; font-family: Georgia, serif; line-height: 1.5; }
+.one-line-commands { display: grid; gap: 12px; align-content: center; min-width: 0; }
+.one-line-commands div { display: grid; gap: 7px; min-width: 0; }
+.one-line-commands span { font-size: 11px; font-weight: 900; text-transform: uppercase; }
+.one-line-commands code { display: block; padding: 13px; overflow-wrap: anywhere; color: var(--green); background: var(--ink); font: 12px/1.6 "Courier New", monospace; }
+@media (max-width: 760px) { .one-line-install { grid-template-columns: 1fr; padding: 22px 16px; } }
