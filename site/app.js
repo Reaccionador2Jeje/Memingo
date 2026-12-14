@@ -74,7 +74,7 @@ runButton?.addEventListener("click", () => {
 
 const commandData = {
   linux: {
-    install: { command: "sh ./install.sh", output: "Memingo installed successfully\nCommands: memingo and mgoa\nOpen a new terminal or update PATH: export PATH=\"$HOME/.local/bin:$PATH\"" },
+    install: { command: "curl -fsSL https://raw.githubusercontent.com/Reaccionador2Jeje/Memingo/main/install.sh | sh", output: "Memingo installed successfully\nCommands: memingo and mgoa\nIf needed: export PATH=\"$HOME/.local/bin:$PATH\"" },
     project: { command: "memingo init my-app --name my-app", output: "Created Memingo project: ./memingo.toml" },
     run: { command: "memingo run", output: "Welcome to Memingo!" }
   },
