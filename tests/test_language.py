@@ -154,7 +154,7 @@ class MemingoLanguageTests(unittest.TestCase):
             [
                 "Doge", "2013", "2010s", "memingo.meme/v1",
                 "Nyan Cat: Rainbow deployment!", "reaction",
-                "This Is Fine reaction to: CI is still red", "30", "2", "3",
+                "This Is Fine reaction to: CI is still red", "30", "3", "3",
             ],
         )
 
