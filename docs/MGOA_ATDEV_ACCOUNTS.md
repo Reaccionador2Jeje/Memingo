@@ -34,6 +34,22 @@ Authenticated endpoints:
 
 The publishing endpoints require an AtDev Accounts access token issued to the `mgoa-registry` client. The Worker validates the JWT signature, issuer, audience, expiry, token use and the `openid profile` scopes before using the immutable AtDev subject ID as the package owner.
 
+## CLI sign-in
+
+The MGOA CLI uses the same public OIDC client and Authorization Code + PKCE (S256) flow as the website, with a loopback callback on `127.0.0.1` and a temporary port:
+
+```bash
+mgoa login
+mgoa whoami
+mgoa logout
+```
+
+The CLI opens the system browser. If automatic browser opening is unavailable, use `mgoa login --no-browser` and open the printed URL yourself. After AtDev Accounts authorizes the request, the browser returns to the local callback and the CLI exchanges the code using its PKCE verifier.
+
+The short-lived access token is stored outside the project in `$XDG_CONFIG_HOME/memingo/auth.json` (or `~/.config/memingo/auth.json`) with owner-only file permissions. The CLI does not store account passwords, client secrets, or GitHub tokens. The current MGOA access-token lifetime is one hour; run `mgoa login` again after it expires. `mgoa logout` removes the local session.
+
+The Worker registers the website redirect URI and the CLI's loopback base URI for the public `mgoa-registry` client. Dynamic loopback ports are accepted only for HTTP callbacks on `127.0.0.1/callback`; the CLI also validates OAuth state and PKCE.
+
 ## Website sign-in and publishing
 
 The MGOA website:
