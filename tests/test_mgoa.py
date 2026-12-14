@@ -3,6 +3,7 @@ import functools
 import hashlib
 import http.server
 import json
+import os
 import shutil
 import tempfile
 import threading
@@ -61,6 +62,7 @@ def write_project(root, name="app"):
 
 
 class MgoaTests(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "Standalone MGOA command wrappers are not supported on Windows")
     def test_install_and_remove_standalone_app(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -98,6 +100,7 @@ class MgoaTests(unittest.TestCase):
                 else:
                     os.environ["MGOA_BIN_DIR"] = old_bin
 
+    @unittest.skipIf(os.name == "nt", "Standalone MGOA command wrappers are not supported on Windows")
     def test_registry_install_creates_every_declared_global_command(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
