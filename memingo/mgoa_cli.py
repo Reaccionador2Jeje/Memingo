@@ -91,7 +91,9 @@ def main(argv=None):
             ])
             panel("Package console", [
                 "mgoa search <text>      Find packages",
-                "mgoa add <package>      Install into a project",
+                "mgoa add <package>      Install a library into a project",
+                "mgoa install <package>  Install package commands globally",
+                "mgoa install            Install project dependencies",
                 "mgoa list               Inspect installed dependencies",
                 "mgoa publish <dir>      Publish a package to the public mirror",
             ])
