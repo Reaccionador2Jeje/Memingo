@@ -161,8 +161,8 @@ class MgoaTests(unittest.TestCase):
             root = Path(temporary)
             package = write_package(root, "demo-tool")
             (package / "memingo.toml").write_text(
-                '[package]\\nname = "demo-tool"\\nversion = "0.1.0"\\nentry = "main.mgo"\\n'
-                'description = "CLI demo"\\n[executables]\\ndemo-tool = "main.mgo"\\n',
+                '[package]\nname = "demo-tool"\nversion = "0.1.0"\nentry = "main.mgo"\n'
+                'description = "CLI demo"\n[executables]\ndemo-tool = "main.mgo"\n',
                 encoding="utf-8",
             )
             class FakeResponse:
@@ -178,7 +178,7 @@ class MgoaTests(unittest.TestCase):
                         "archive_url": "https://registry.example/demo-tool/archive",
                     }).encode("utf-8")
 
-            with patch("memingo.auth.load_access_token", return_value="atdev-test-token"), \\
+            with patch("memingo.auth.load_access_token", return_value="atdev-test-token"), \
                  patch("memingo.mgoa.urllib.request.urlopen", return_value=FakeResponse()) as open_url:
                 from memingo.mgoa import publish_to_atdev
                 result = publish_to_atdev(package, root / "dist")
