@@ -369,6 +369,8 @@ def resolve_package(spec, registry_url=None):
     release = versions[requested]
     if not isinstance(release, dict):
         raise PackageError(f"Package '{package_name}@{requested}' has an invalid release record")
+    release = dict(release)
+    release["_resolved_version"] = requested
     archive_url = release.get("archive")
     if not archive_url:
         raise PackageError(f"Package '{package_name}@{requested}' has no archive URL")
@@ -592,6 +594,9 @@ def install_app(spec, registry_url=None, system=False):
         raise PackageError("Package is missing a [package] section")
     name = _validate_package_name(package.get("name"))
     version = _validate_version(package.get("version"))
+    expected_version = (resolved.release or {}).get("_resolved_version")
+    if expected_version and version != expected_version:
+        raise PackageError(f"Package archive version mismatch: registry requested {expected_version}, archive contains {version}")
     executables = metadata.get("executables", {})
     if not isinstance(executables, dict) or not executables:
         raise PackageError(
@@ -610,6 +615,10 @@ def install_app(spec, registry_url=None, system=False):
         if not entry.is_file():
             raise PackageError(f"Executable entry does not exist: {relative}")
         commands[command] = relative
+
+    published_executables = (resolved.release or {}).get("executables")
+    if isinstance(published_executables, dict) and published_executables != commands:
+        raise PackageError("Executable commands in the archive do not match the registry metadata")
 
     destination = data_root / name / version
     bin_root.mkdir(parents=True, exist_ok=True)
