@@ -53,6 +53,7 @@ dialog{width:min(520px,calc(100% - 28px));border:1px solid var(--line);border-ra
 <section class="account-panel" id="developer-account">
  <div><div class="eyebrow">ATDEV DEVELOPER ID</div><h2>Tu espacio de desarrollador</h2><p id="account-message">Inicia sesión con AtDev Accounts para identificar tus paquetes y gestionar tu perfil de publicador.</p><div id="account-profile" hidden></div></div>
  <div class="account-actions"><button class="button" id="account-login">Entrar con AtDev Accounts ↗</button><button class="button secondary" id="account-logout" hidden>Cerrar sesión</button></div>
+ <div class="account-packages" id="account-packages" hidden></div>
  <div class="account-note" id="account-note">La autenticación usa OpenID Connect y PKCE. La sesión se mantiene únicamente en esta pestaña.</div>
 </section>
 <section class="publish" id="publish">
@@ -147,6 +148,7 @@ const accountProfile=document.getElementById("account-profile");
 const loginButton=document.getElementById("account-login");
 const logoutButton=document.getElementById("account-logout");
 const accountNote=document.getElementById("account-note");
+const accountPackages=document.getElementById("account-packages");
 const publishForm=document.getElementById("mgoa-publish-form");
 const publishGuest=document.getElementById("publish-guest");
 const publishStatus=document.getElementById("publish-status");
@@ -154,7 +156,7 @@ let currentUser=null;
 const b64url=bytes=>btoa(String.fromCharCode(...bytes)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/g,"");
 const randomToken=()=>{const bytes=crypto.getRandomValues(new Uint8Array(32));return b64url(bytes);};
 async function sha256(value){return b64url(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value))));}
-function showSignedOut(message){currentUser=null;accountMessage.textContent=message;accountProfile.hidden=true;loginButton.hidden=false;logoutButton.hidden=true;publishForm.hidden=true;publishGuest.hidden=false;}
+function showSignedOut(message){currentUser=null;accountMessage.textContent=message;accountProfile.hidden=true;accountPackages.hidden=true;accountPackages.innerHTML="";loginButton.hidden=false;logoutButton.hidden=true;publishForm.hidden=true;publishGuest.hidden=false;}
 function showSignedIn(user){
  currentUser=user;
  accountMessage.textContent="Conectado mediante AtDev Accounts.";
@@ -164,6 +166,22 @@ function showSignedIn(user){
  loginButton.hidden=true;logoutButton.hidden=false;
  const owned=packages.filter(pkg=>String(pkg.ownerId||"")===String(user.sub)).length;
  accountNote.textContent=owned+" paquetes comunitarios vinculados a esta cuenta. Puedes publicar versiones nuevas y editar los metadatos de tus propios paquetes.";
+ loadOwnedPackages();
+}
+async function loadOwnedPackages(){
+ const token=sessionStorage.getItem("mgoa_access_token");
+ if(!token||!currentUser)return;
+ try{
+  const response=await fetch(ATDEV_ISSUER+"/api/mgoa/packages/mine",{headers:{Authorization:"Bearer "+token}});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.detail||"No se pudieron cargar tus paquetes.");
+  accountPackages.hidden=false;
+  if(!Array.isArray(data)||!data.length){accountPackages.innerHTML="<strong>Mis paquetes</strong><small>Aún no has publicado paquetes con esta cuenta.</small>";return;}
+  accountPackages.innerHTML="<strong>Mis paquetes</strong>"+data.map(item=>{
+   const versions=Array.isArray(item.versions)?item.versions.length:0;
+   return '<div class="owned-package"><span>'+esc(item.name)+'</span><small>'+versions+' versión(es) · '+esc(item.package_type)+'</small></div>';
+  }).join("");
+ }catch(error){accountPackages.hidden=false;accountPackages.textContent=error.message;}
 }
 async function loadAccount(){
  const params=new URLSearchParams(location.search);
