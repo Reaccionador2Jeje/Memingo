@@ -141,7 +141,7 @@ def logout():
     return True
 
 
-def login():
+def login(open_browser=True):
     discovery = _request_json(ISSUER + "/.well-known/openid-configuration")
     if discovery.get("issuer", "").rstrip("/") != ISSUER.rstrip("/"):
         raise AuthError("The identity provider issuer did not match the expected AtDev Accounts issuer.")
@@ -206,7 +206,7 @@ def login():
     })
     authorization_url = authorization_endpoint + "?" + query
     print("Opening AtDev Accounts sign-in in your browser…")
-    if not _open_browser(authorization_url):
+    if not open_browser or not _open_browser(authorization_url):
         print("Open this URL in your browser:")
         print(authorization_url)
     print("Waiting for the secure callback (up to 5 minutes)…")
