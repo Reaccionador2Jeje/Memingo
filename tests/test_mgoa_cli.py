@@ -57,6 +57,29 @@ class MgoaInstallCommandTests(unittest.TestCase):
         self.assertEqual(main(["whoami"]), 0)
         user_info.assert_called_once_with()
 
+    @patch("memingo.mgoa_cli.publish_to_atdev")
+    def test_publish_uses_atdev_accounts_by_default(self, publish_to_atdev):
+        publish_to_atdev.return_value = {
+            "name": "demo-tool",
+            "version": "1.0.0",
+            "archive_url": "https://example.test/demo-tool.zip",
+            "sha256": "abc123",
+        }
+        self.assertEqual(main(["publish"]), 0)
+        publish_to_atdev.assert_called_once_with(".", "dist")
+
+    @patch("memingo.mgoa_cli.publish_to_mirror")
+    def test_publish_mirror_requires_explicit_flag(self, publish_to_mirror):
+        publish_to_mirror.return_value = {
+            "name": "demo-tool",
+            "version": "1.0.0",
+            "archive_url": "https://example.test/demo-tool.zip",
+            "registry_url": "https://example.test/index.json",
+            "commit": "abc123",
+        }
+        self.assertEqual(main(["publish", "--mirror"]), 0)
+        publish_to_mirror.assert_called_once()
+
 
 
 if __name__ == "__main__":
