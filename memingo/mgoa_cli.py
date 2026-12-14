@@ -96,6 +96,9 @@ def main(argv=None):
                 ("Version", __version__, YELLOW),
             ])
             panel("Package console", [
+                "mgoa login              Sign in with AtDev Accounts",
+                "mgoa whoami             Show your AtDev identity",
+                "mgoa logout             Remove the local AtDev session",
                 "mgoa search <text>      Find packages",
                 "mgoa add <package>      Install a library into a project",
                 "mgoa install <package>  Install package commands globally",
