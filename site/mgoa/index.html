@@ -25,6 +25,14 @@ dialog{width:min(520px,calc(100% - 28px));border:1px solid var(--line);border-ra
 .account-panel{margin:38px 0;padding:28px;border:1px solid #334155;border-radius:18px;background:linear-gradient(135deg,#141d35,#101827);display:grid;grid-template-columns:1fr auto;gap:18px;align-items:center}
 .account-panel h2{font-size:clamp(1.5rem,3vw,2rem);margin:8px 0}.account-panel p{color:#aab5c9;max-width:650px;line-height:1.6}.account-actions{display:flex;gap:10px;flex-wrap:wrap}.account-actions button{cursor:pointer}.account-note{grid-column:1/-1;color:#8997ad;font-size:.82rem}.account-profile{color:#dce7f8}.account-panel [hidden]{display:none!important}
 @media(max-width:700px){.account-panel{grid-template-columns:1fr}.account-note{grid-column:auto}}
+.publish-form{display:grid;gap:10px;min-width:min(100%,360px);width:100%;max-width:440px}
+.publish-form label{display:grid;gap:6px;color:#aab5c9;font-size:12px}
+.publish-form input,.publish-form select,.publish-form textarea{width:100%;background:#0d1424;border:1px solid #334155;border-radius:9px;color:#f4f1e8;padding:11px;font:inherit;min-width:0}
+.publish-form textarea{min-height:70px;resize:vertical;font-family:ui-monospace,monospace;font-size:12px}
+.publish-form button{border:0;cursor:pointer}
+.publish-form small,.publish-status{color:#aab5c9;font-size:12px;line-height:1.5}
+.publish-status{min-height:18px}
+.publish-form[hidden],#publish-guest[hidden]{display:none!important}
 </style></head>
 <body>
 <header><div class="wrap nav">
@@ -47,14 +55,29 @@ dialog{width:min(520px,calc(100% - 28px));border:1px solid var(--line);border-ra
  <div class="account-actions"><button class="button" id="account-login">Entrar con AtDev Accounts ↗</button><button class="button secondary" id="account-logout" hidden>Cerrar sesión</button></div>
  <div class="account-note" id="account-note">La autenticación usa OpenID Connect y PKCE. La sesión se mantiene únicamente en esta pestaña.</div>
 </section>
-<section class="publish" id="publish"><div><div class="eyebrow">YOUR PACKAGE. YOUR COMMUNITY.</div><h2>¿Creaste algo útil?</h2><p>La publicación web con AtDev Accounts está en desarrollo. Ya puedes iniciar sesión y vincular tu identidad; la API segura para subir versiones y administrar tus paquetes es la siguiente fase. Mientras tanto, la publicación desde la CLI sigue el procedimiento de la guía.</p></div><div style="display:flex;gap:10px;flex-wrap:wrap"><a class="button" href="https://github.com/Reaccionador2Jeje/Memingo/blob/main/docs/MGOA_ATDEV_ACCOUNTS.md">Integración AtDev Accounts ↗</a><a class="button secondary" href="https://github.com/Reaccionador2Jeje/Memingo/blob/main/docs/MGOA_PUBLISHING.md">Guía CLI ↗</a><a class="button secondary" href="https://github.com/Reaccionador2Jeje/Memingo">Ver código</a></div></section>
+<section class="publish" id="publish">
+<div><div class="eyebrow">YOUR PACKAGE. YOUR COMMUNITY.</div><h2>Publica en MGOA.</h2><p>Inicia sesión con AtDev Accounts para registrar un paquete, publicar nuevas versiones y administrar únicamente los paquetes que te pertenecen. Cada versión queda protegida por SHA-256 y no se puede sobrescribir.</p><p style="margin-top:14px"><a class="details" href="https://github.com/Reaccionador2Jeje/Memingo/blob/main/docs/MGOA_PUBLISHING.md">Guía de paquetes y comandos ↗</a></p></div>
+<div id="publish-guest" style="display:grid;gap:10px"><p>Conecta tu cuenta AtDev para habilitar el formulario de publicación.</p><a class="button secondary" href="#developer-account">Conectar cuenta</a></div>
+<form id="mgoa-publish-form" class="publish-form" hidden>
+<label>Nombre del paquete<input name="name" required maxlength="80" pattern="[A-Za-z0-9][A-Za-z0-9._-]*" placeholder="mi-herramienta"></label>
+<label>Versión<input name="version" required maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9._+-]*" placeholder="1.0.0"></label>
+<label>Descripción<input name="description" maxlength="500" placeholder="Qué hace este paquete"></label>
+<label>Tipo<select name="type"><option value="library">Biblioteca</option><option value="tool">Herramienta (comandos globales)</option><option value="application">Aplicación (comandos globales)</option></select></label>
+<label>Licencia<input name="license" maxlength="80" placeholder="MIT"></label>
+<label>Página del proyecto<input name="homepage" type="url" maxlength="500" placeholder="https://github.com/usuario/proyecto"></label>
+<label>Comandos globales (JSON)<textarea name="executables" spellcheck="false" placeholder='{"mi-comando":"main.mgo"}'>{}</textarea><small>Para herramientas y aplicaciones, declara cada comando y su archivo .mgo dentro del ZIP.</small></label>
+<label>Archivo ZIP del paquete<input name="archive" type="file" accept=".zip,application/zip" required><small>Máximo 8 MiB. Debe incluir memingo.toml o package.toml y todos sus archivos.</small></label>
+<button class="button" type="submit">Publicar paquete ↗</button>
+<div id="publish-status" class="publish-status" role="status" aria-live="polite"></div>
+</form>
+</section>
 </main>
 <footer><div class="wrap footer-inner"><span>© Memingo · MGOA Registry · AtDev</span><div class="footer-links"><a href="../">Memingo</a><a href="https://github.com/Reaccionador2Jeje/Memingo">GitHub</a><a href="https://github.com/Reaccionador2Jeje/Memingo/blob/main/docs/MGOA_ATDEV_ACCOUNTS.md">AtDev Accounts</a><a href="https://github.com/Reaccionador2Jeje/Memingo/blob/main/docs/MGOA_PUBLISHING.md">Publicar paquetes</a></div></div></footer>
 <dialog id="package-dialog"><div class="modal"><div class="modal-head"><span class="eyebrow">PACKAGE DETAILS</span><button class="close" id="close-dialog" aria-label="Cerrar">✕</button></div><div id="modal-content"></div></div></dialog>
 <script>
 (function(){
 "use strict";
-const INDEX_URL="./index.json";
+const INDEX_URL="https://atdev-accounts.cristopheriguaran-7.workers.dev/api/mgoa/registry";
 const grid=document.getElementById("package-grid");
 const search=document.getElementById("search");
 const resultCount=document.getElementById("result-count");
@@ -79,7 +102,7 @@ function render(){
 function showDetails(name){
  const pkg=packages.find(item=>item.name===name);if(!pkg)return;
  const isRunnable=pkg.type==="application"||pkg.type==="tool";
- const command=isRunnable?"mgoa install-app "+pkg.name:"mgoa add "+pkg.name;
+ const command=isRunnable?"mgoa install "+pkg.name:"mgoa add "+pkg.name;
  const sha=pkg.release.sha256||"No disponible";
  const archive=pkg.release.archive||"";
  document.getElementById("modal-content").innerHTML='<h2>'+esc(pkg.name)+'</h2><p>'+esc(pkg.description)+'</p><div class="meta"><span class="tag '+(pkg.approved?"official":"")+'">'+(pkg.approved?"Catálogo oficial":"Paquete comunitario")+'</span><span class="tag">v'+esc(pkg.latest)+'</span><span class="tag">'+(pkg.type==="application"?"Aplicación":pkg.type==="tool"?"Herramienta":"Biblioteca") +'</span>'+(pkg.license?'<span class="tag">'+esc(pkg.license)+'</span>':"")+'</div><div class="eyebrow">INSTALL COMMAND</div><div class="codebox"><code>'+esc(command)+'</code><button class="copy" data-copy="'+esc(command)+'">Copiar</button></div><div class="eyebrow" style="margin-top:20px">SHA-256</div><div class="codebox"><code>'+esc(sha)+'</code><button class="copy" data-copy="'+esc(sha)+'">Copiar</button></div>'+(archive?'<p><a class="details" href="'+esc(archive)+'" target="_blank" rel="noopener">Abrir archivo del paquete ↗</a></p>':"")+(pkg.homepage?'<p><a class="details" href="'+esc(pkg.homepage)+'" target="_blank" rel="noopener">Página del proyecto ↗</a></p>':"");
@@ -124,17 +147,23 @@ const accountProfile=document.getElementById("account-profile");
 const loginButton=document.getElementById("account-login");
 const logoutButton=document.getElementById("account-logout");
 const accountNote=document.getElementById("account-note");
+const publishForm=document.getElementById("mgoa-publish-form");
+const publishGuest=document.getElementById("publish-guest");
+const publishStatus=document.getElementById("publish-status");
+let currentUser=null;
 const b64url=bytes=>btoa(String.fromCharCode(...bytes)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/g,"");
 const randomToken=()=>{const bytes=crypto.getRandomValues(new Uint8Array(32));return b64url(bytes);};
 async function sha256(value){return b64url(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value))));}
-function showSignedOut(message){accountMessage.textContent=message;accountProfile.hidden=true;loginButton.hidden=false;logoutButton.hidden=true;}
+function showSignedOut(message){currentUser=null;accountMessage.textContent=message;accountProfile.hidden=true;loginButton.hidden=false;logoutButton.hidden=true;publishForm.hidden=true;publishGuest.hidden=false;}
 function showSignedIn(user){
+ currentUser=user;
  accountMessage.textContent="Conectado mediante AtDev Accounts.";
  accountProfile.hidden=false;
+ publishForm.hidden=false;publishGuest.hidden=true;
  accountProfile.innerHTML='<strong>'+esc(user.name||"Desarrollador")+'</strong> · '+esc(user.email||"")+'<br><small>ID AtDev: '+esc(user.sub)+'</small>';
  loginButton.hidden=true;logoutButton.hidden=false;
  const owned=packages.filter(pkg=>String(pkg.ownerId||"")===String(user.sub)).length;
- accountNote.textContent=owned+" paquetes comunitarios vinculados a esta cuenta. La publicación y edición desde el panel se habilitarán en la siguiente fase del servicio MGOA.";
+ accountNote.textContent=owned+" paquetes comunitarios vinculados a esta cuenta. Puedes publicar versiones nuevas y editar los metadatos de tus propios paquetes.";
 }
 async function loadAccount(){
  const params=new URLSearchParams(location.search);
@@ -171,6 +200,40 @@ loginButton.addEventListener("click",async()=>{
  }catch(e){loginButton.disabled=false;loginButton.textContent="Entrar con AtDev Accounts ↗";accountMessage.textContent=e.message;}
 });
 logoutButton.addEventListener("click",()=>{sessionStorage.removeItem("mgoa_access_token");showSignedOut("Has cerrado la sesión de MGOA.");});
+publishForm.addEventListener("submit",async event=>{
+ event.preventDefault();
+ const token=sessionStorage.getItem("mgoa_access_token");
+ if(!token||!currentUser){publishStatus.textContent="Inicia sesión con AtDev Accounts antes de publicar.";return;}
+ const values=new FormData(publishForm);
+ const archive=values.get("archive");
+ if(!(archive instanceof File)||!archive.size){publishStatus.textContent="Selecciona el archivo ZIP del paquete.";return;}
+ let executables={};
+ try{executables=JSON.parse(String(values.get("executables")||"{}"));}catch(e){publishStatus.textContent="El campo de comandos debe contener JSON válido.";return;}
+ const metadata={
+  name:String(values.get("name")||"").trim(),
+  version:String(values.get("version")||"").trim(),
+  description:String(values.get("description")||"").trim(),
+  type:String(values.get("type")||"library"),
+  license:String(values.get("license")||"").trim(),
+  homepage:String(values.get("homepage")||"").trim(),
+  executables
+ };
+ const body=new FormData();body.append("metadata",JSON.stringify(metadata));body.append("archive",archive,archive.name);
+ const submit=publishForm.querySelector('button[type="submit"]');
+ submit.disabled=true;submit.textContent="Publicando…";publishStatus.textContent="Verificando el archivo y registrando la versión…";
+ try{
+  const response=await fetch(ATDEV_ISSUER+"/api/mgoa/packages",{method:"POST",headers:{Authorization:"Bearer "+token},body});
+  const result=await response.json();
+  if(!response.ok)throw new Error(result.detail||result.error||"No se pudo publicar el paquete.");
+  publishStatus.textContent="Publicado: "+result.name+"@"+result.version+" · SHA-256 "+result.sha256;
+  publishForm.reset();publishForm.elements.executables.value="{}";
+  await load();
+  if(currentUser)showSignedIn(currentUser);
+ }catch(error){
+  publishStatus.textContent=error.message;
+  if(error.message.toLowerCase().includes("sign in"))showSignedOut("La sesión expiró. Vuelve a conectar AtDev Accounts.");
+ }finally{submit.disabled=false;submit.textContent="Publicar paquete ↗";}
+});
 
 load();
 loadAccount();
