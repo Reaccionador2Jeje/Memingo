@@ -963,11 +963,11 @@ def publish_to_atdev(directory=".", output="dist"):
     boundary = "----mgoa-" + os.urandom(18).hex()
     metadata_bytes = json.dumps(metadata, ensure_ascii=False).encode("utf-8")
     body = b"".join([
-        f"--{boundary}\\r\\nContent-Disposition: form-data; name=\\"metadata\\"\\r\\nContent-Type: application/json; charset=utf-8\\r\\n\\r\\n".encode("utf-8"),
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"metadata\"\r\nContent-Type: application/json; charset=utf-8\r\n\r\n".encode("utf-8"),
         metadata_bytes,
-        f"\\r\\n--{boundary}\\r\\nContent-Disposition: form-data; name=\\"archive\\"; filename=\\"{archive.name}\\"\\r\\nContent-Type: application/zip\\r\\n\\r\\n".encode("utf-8"),
+        f"\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"archive\"; filename=\"{archive.name}\"\r\nContent-Type: application/zip\r\n\r\n".encode("utf-8"),
         archive_bytes,
-        f"\\r\\n--{boundary}--\\r\\n".encode("utf-8"),
+        f"\r\n--{boundary}--\r\n".encode("utf-8"),
     ])
     token = load_access_token()
     request = urllib.request.Request(
