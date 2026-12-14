@@ -9,7 +9,8 @@ from .cli import (
 from .completion import mgoa_completion
 from .mgoa import (
     PackageError, add_package, install_project, list_installed, package_info,
-    publish_package, publish_to_mirror, remove_package, search_registry,\n    install_app, list_apps, remove_app,
+    publish_package, publish_to_mirror, remove_package, search_registry,
+    install_app, list_apps, remove_app,
 )
 
 
