@@ -51,13 +51,42 @@ A version is immutable: attempting to publish the same name and version with a d
 
 ## Install
 
-After GitHub Pages has deployed the commit, users can install the release normally:
+After a release is public in the registry, install a library into a project with:
 
 ```bash
 mgoa add cool-kit
 ```
 
-The installer resolves the archive through the public index and verifies its SHA-256 digest.
+Install a package that declares `[executables]` as a global command with:
+
+```bash
+mgoa install hello-command
+```
+
+This installs package files under `~/.local/share/mgoa/apps/` and command launchers under `~/.local/bin/`. Ensure `~/.local/bin` is in your `PATH`. For a system-wide installation, use `sudo mgoa install hello-command --system`; package data goes under `/usr/local/lib/mgoa/apps/` and launchers under `/usr/local/bin/`.
+
+Running `mgoa install` without a package name still installs the current project's dependencies. Use `mgoa install --project ./path/to/project` to select another project.
+
+The installer verifies the archive SHA-256, package name and version, executable paths, and that the commands declared by the archive match the registry metadata. It refuses to overwrite a command already owned by another program.
+
+## Publish from the website with AtDev Accounts
+
+Open the [MGOA Registry](https://reaccionador2jeje.github.io/Memingo/mgoa/), sign in with AtDev Accounts, complete the package metadata, and upload a ZIP containing `memingo.toml` (or `package.toml`) and the package files. The current website upload limit is 8 MiB.
+
+For a command-line application, declare commands in the package manifest:
+
+```toml
+[executables]
+hello-command = "main.mgo"
+```
+
+Then enter the same mapping in the website's **Comandos globales (JSON)** field:
+
+```json
+{"hello-command":"main.mgo"}
+```
+
+The AtDev Accounts API records the immutable AtDev user ID as the package owner. Only that account can publish later versions or update its package metadata. Versions cannot be overwritten; publish a new version instead.
 
 
 ## Standalone applications (Linux and macOS)
@@ -74,15 +103,15 @@ entry = "main.mgo"
 hello-command = "main.mgo"
 ```
 
-Install a command-line application separately from project dependencies:
+Install a command-line application globally (the command is available from any working directory):
 
 ```bash
-mgoa install-app hello-command
+mgoa install hello-command
 ```
 
 By default, MGOA installs the package under `~/.local/share/mgoa/apps/` and creates command launchers under `~/.local/bin/`. Add `~/.local/bin` to your `PATH` if needed. The launcher runs the declared Memingo source file through the installed `memingo` command.
 
-For a machine-wide installation, use `sudo mgoa install-app hello-command --system`. System applications are stored under `/usr/local/lib/mgoa/apps/` and launchers under `/usr/local/bin/`.
+For a machine-wide installation, use `sudo mgoa install hello-command --system`. System applications are stored under `/usr/local/lib/mgoa/apps/` and launchers under `/usr/local/bin/`.
 
 Manage standalone applications with:
 
