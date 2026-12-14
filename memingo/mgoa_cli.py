@@ -10,7 +10,7 @@ from .completion import mgoa_completion
 from .auth import AuthError, login as atdev_login, logout as atdev_logout, user_info
 from .mgoa import (
     PackageError, add_package, install_project, list_installed, package_info,
-    publish_package, publish_to_mirror, remove_package, search_registry,
+    publish_package, publish_to_atdev, publish_to_mirror, remove_package, search_registry,
     install_app, list_apps, remove_app,
 )
 
@@ -65,6 +65,7 @@ def main(argv=None):
     publish_parser.add_argument("--repository", help="Mirror repository (default: MGOA_PUBLISH_REPOSITORY)")
     publish_parser.add_argument("--branch", help="Mirror branch (default: MGOA_PUBLISH_BRANCH or main)")
     publish_parser.add_argument("--base-url", help="Public mirror base URL (default: GitHub Pages URL)")
+    publish_parser.add_argument("--mirror", action="store_true", help="Publish to the legacy GitHub Pages mirror instead of AtDev Accounts")
 
     app_install_parser = subparsers.add_parser("install-app", help="Install a standalone executable package")
     app_install_parser.add_argument("spec", help="Package name or name@version")
@@ -245,18 +246,27 @@ def main(argv=None):
             success(f"Removed package {args.name}")
             return 0
         if args.command == "publish":
-            published = publish_to_mirror(
-                args.directory,
-                args.output,
-                repository=args.repository,
-                branch=args.branch,
-                base_url=args.base_url,
-            )
-            heading("Package published to GitHub Pages")
-            success(f"{published['name']}@{published['version']}")
-            info(f"Archive: {published['archive_url']}")
-            info(f"Registry: {published['registry_url']}")
-            info(f"Commit: {published['commit']}")
+            if args.mirror:
+                published = publish_to_mirror(
+                    args.directory,
+                    args.output,
+                    repository=args.repository,
+                    branch=args.branch,
+                    base_url=args.base_url,
+                )
+                heading("Package published to GitHub Pages mirror")
+                success(f"{published['name']}@{published['version']}")
+                info(f"Archive: {published['archive_url']}")
+                info(f"Registry: {published['registry_url']}")
+                info(f"Commit: {published['commit']}")
+            else:
+                if args.repository or args.branch or args.base_url:
+                    raise PackageError("--repository, --branch and --base-url require --mirror.")
+                published = publish_to_atdev(args.directory, args.output)
+                heading("Package published to AtDev MGOA Registry")
+                success(f"{published['name']}@{published['version']}")
+                info(f"Archive: {published['archive_url']}")
+                info(f"SHA-256: {published['sha256']}")
             return 0
         banner(__version__, "MEMINGO PACKAGE MANAGER")
         parser.print_help()
