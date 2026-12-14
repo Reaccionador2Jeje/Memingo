@@ -10,7 +10,7 @@
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/clikit-0.1.0.zip",
-            "sha256": "0dbe119b1065ffa296961e3994013cf082d87604bb21f3a865f0f55b73109c08"
+            "sha256": "af02a4ce2fa9540f00ce36de7163e323fce55135a331c803fc31ce478d8e9e41"
           }
         },
         "license": "BSD-3-Clause",
@@ -24,7 +24,7 @@
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/color-0.1.0.zip",
-            "sha256": "dc6b9c851fb87c1ae0e228d9697bdc561cea23cbada701e0240d87f572904aa1"
+            "sha256": "4ebc68d646fde873b4a6109035a8d79b2f6184efc862c2a0607d428feac3fcc7"
           }
         },
         "license": "BSD-3-Clause",
@@ -38,7 +38,7 @@
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/csvkit-0.1.0.zip",
-            "sha256": "81a2c00fdbbbd7b7c17f1ccf56a57d076efa2de5ae8decc02787904f2ab14805"
+            "sha256": "bf33c937feaac7a94c0a0911fcf04a573ae89c395a0fd9d50eed6d60b6d34b93"
           }
         },
         "license": "BSD-3-Clause",
@@ -52,7 +52,7 @@
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/envkit-0.1.0.zip",
-            "sha256": "9e900e44f4f1197f7d44fd8bae7582dbac786df2726c97b32e48961c12e6c684"
+            "sha256": "663ef49289d2a4e2bc5a832c49e84410162938e8ff82513d919a0f528b50faf0"
           }
         },
         "license": "BSD-3-Clause",
@@ -66,7 +66,7 @@
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/filekit-0.1.0.zip",
-            "sha256": "0bb887a8483539a604876c084a91de51d35e52c801e67de1ff5037d1f6be3c6c"
+            "sha256": "344e001f412725e4617eed26a78ac0de38622dac0e361e7ecb3deef453d1bff8"
           }
         },
         "license": "BSD-3-Clause",
@@ -80,7 +80,7 @@
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/gamekit-0.1.0.zip",
-            "sha256": "dafb40204552073787c47766fc93bfde2c871cbe9cb36b6b71f92d13a81e7e2b"
+            "sha256": "a1e53c9ea0407f0bed941d4d0128a5c7ba909ad52b5376499415d11134d15115"
           }
         },
         "license": "BSD-3-Clause",
@@ -96,7 +96,7 @@
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/hello-memes-0.1.0.zip",
-            "sha256": "57dcbc885736e20210ed525e6d4c2924cb72d9e52f058aeab9a9be2216d39050"
+            "sha256": "53b52836f25af5d316f2c4e6b26be8152bd0af3aec5fde9a3abfb7585bf00fa5"
           }
         },
         "license": "BSD-3-Clause",
@@ -110,7 +110,7 @@
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/jsonkit-0.1.0.zip",
-            "sha256": "ae843495a12a45c89b2f6fbfed077eabec93ba052e31459e1674e899b1543a28"
+            "sha256": "73eb2cd7fdfc694f35539ed164aa057640ceadd023f41a665deb1890c2f8c5df"
           }
         },
         "license": "BSD-3-Clause",
@@ -124,7 +124,7 @@
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/listkit-0.1.0.zip",
-            "sha256": "22ba55e902f0190d1dc8f05142df1a4f1db73b763c9e33d9c259580d4f67305b"
+            "sha256": "6f589a9ee509eeab279d38930d416dc9f6429a646f32076aa65b2cb4202101cd"
           }
         },
         "license": "BSD-3-Clause",
@@ -138,7 +138,7 @@
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/markdown-0.1.0.zip",
-            "sha256": "96ebcf3a94b8b9e5e19f9536edf6ba5a862414f5922e9e9551d78408df37e5aa"
+            "sha256": "68cf1d4614029ec810020531ef9ff175e604d0da19440fcc2c79b3c5a040b35d"
           }
         },
         "license": "BSD-3-Clause",
@@ -152,7 +152,7 @@
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/mathkit-0.1.0.zip",
-            "sha256": "b3c3dfd7a082cc2395b5caa7cac09cd465996195f10918c9384ae32d13360e51"
+            "sha256": "30045da8d4215bd76c6231fc50ec187c04f9da27d9bf48baeeb90e71d322bb33"
           }
         },
         "license": "BSD-3-Clause",
@@ -166,7 +166,7 @@
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/memes-0.1.0.zip",
-            "sha256": "6abf8edb01dbe0e4339dd56ff1ee16bd3059cdb55674260493d15c31f82521ee"
+            "sha256": "f3496c2ef2c92f1c4c67259ca486e374b0251084ff1272cea2ff3412f1367780"
           }
         },
         "license": "BSD-3-Clause",
@@ -180,7 +180,7 @@
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/randomkit-0.1.0.zip",
-            "sha256": "2a9b54444d0d4b9fdb8f0f6216306d320f522a39e85538bbffb292d09ccbb36c"
+            "sha256": "4705b585c0b3594ea9623c48667f3aa9c12c7aa29526dfaff88f4a5a6f96d5be"
           }
         },
         "license": "BSD-3-Clause",
@@ -194,7 +194,7 @@
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/statkit-0.1.0.zip",
-            "sha256": "d1d380adc1e031d2fe7347c0f71fc53216cd349687b0671f2a8290816abd3e77"
+            "sha256": "0d1e9881cf5e13a20a5e7219756849773601e0896bc49bd150f10e3533c3e63a"
           }
         },
         "license": "BSD-3-Clause",
@@ -208,7 +208,7 @@
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/stringkit-0.1.0.zip",
-            "sha256": "d9380d2a315cafb626b4250085f5bb39234c9ff1078d61b68b4efb4042a56edd"
+            "sha256": "1862176f3d5be088acee5357c7c8151874ce0871dbfff018f1d92ed7291715c8"
           }
         },
         "license": "BSD-3-Clause",
@@ -222,7 +222,7 @@
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/template-0.1.0.zip",
-            "sha256": "636131b2cd5951bdccf8577527209fdee5403ac8e16456aa8732e6bef6d7c25a"
+            "sha256": "5077fbecaa6b1b82b346fb2a3dbd79a55c7a5f8b185f99929c0621a5be756d01"
           }
         },
         "license": "BSD-3-Clause",
@@ -236,7 +236,7 @@
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/testing-0.1.0.zip",
-            "sha256": "e6d3398d228a4b4c77bd340745fd05e8e9bd8a3c1ffb6762f324301b151fab1f"
+            "sha256": "b8dfa8c0639a1b53e85be791e64814709f06d57d9e85b38f678665c19237a255"
           }
         },
         "license": "BSD-3-Clause",
@@ -250,7 +250,7 @@
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/timekit-0.1.0.zip",
-            "sha256": "9efd99ed394a52b7914d3b1bc198fff431ab4246c43744c981d4b4db95afc690"
+            "sha256": "268f0f657cdaa25ce8e301d11d990e32faa2b6526bac20f465801f51df9313b6"
           }
         },
         "license": "BSD-3-Clause",
@@ -264,7 +264,7 @@
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/uuidkit-0.1.0.zip",
-            "sha256": "519abefbcb786d0a11731e423e03b4abfcb10f1ad686a2ed5126176e69dda178"
+            "sha256": "006455bb3190a13c1cfc3d1461c85a09abae869df6b794171ba4ae1dce37aa50"
           }
         },
         "license": "BSD-3-Clause",
@@ -278,7 +278,7 @@
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/validate-0.1.0.zip",
-            "sha256": "66ca5a3a7faf25d9de2b68c8625b57bb2328c8baf39d8340f1735509b7a24bef"
+            "sha256": "c8a70d7e797b4a7eb3a15726cfff47ab79337fff76dacc0f67a38b0fe6778c34"
           }
         },
         "license": "BSD-3-Clause",
