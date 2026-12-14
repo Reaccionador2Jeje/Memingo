@@ -1,6 +1,47 @@
 # MGOA public package publishing
 
-MGOA uses the Memingo GitHub Pages site as its public package mirror:
+MGOA's primary registry is served by AtDev Accounts. Community package ownership is tied to the immutable AtDev account ID, and public installation does not require signing in. The GitHub Pages catalog remains the curated official catalog and legacy publishing mirror.
+
+## Publish to AtDev Accounts from the CLI
+
+Sign in once:
+
+```bash
+mgoa login
+mgoa whoami
+```
+
+A publishable directory contains `memingo.toml` (or `package.toml`) with a `[package]` section, a valid name and version, and an existing entry file:
+
+```toml
+[package]
+name = "cool-kit"
+version = "1.2.0"
+entry = "main.mgo"
+description = "A useful Memingo package"
+license = "MIT"
+```
+
+Then publish using the saved AtDev session:
+
+```bash
+mgoa publish .
+```
+
+For a command package, also declare its launchers:
+
+```toml
+[executables]
+cool-tool = "main.mgo"
+```
+
+The CLI builds a ZIP, calculates its SHA-256 digest, and uploads the package metadata and archive directly to the AtDev Accounts API. The API enforces ownership, official-name protection, immutable versions and an 8 MiB archive limit. The CLI never needs a GitHub token for this flow.
+
+The session is stored outside the project in the user's private configuration directory. Run `mgoa login` again after the short-lived access token expires, or `mgoa logout` to remove it.
+
+## Publish to the legacy GitHub Pages mirror
+
+The GitHub Pages mirror remains available for maintainers who need direct GitHub publication. Its registry index and package archives are stored in:
 
 - Registry index: `https://reaccionador2jeje.github.io/Memingo/mgoa/index.json`
 - Package archives: `https://reaccionador2jeje.github.io/Memingo/mgoa/packages/`
@@ -8,7 +49,7 @@ MGOA uses the Memingo GitHub Pages site as its public package mirror:
 
 The official package catalog remains in the curated `approved.packages` section. Community publications are added to the separate top-level `packages` table and are **not automatically approved**. Publishing cannot overwrite an official package name.
 
-## Publish a project or package
+## Publish a project or package to the mirror
 
 A publishable directory contains `memingo.toml` (or `package.toml`) with a `[package]` section, a valid name and version, and an existing entry file:
 
@@ -25,7 +66,7 @@ Create a GitHub token with **Contents: read and write** permission for `Reaccion
 
 ```bash
 export MGOA_PUBLISH_TOKEN="YOUR_GITHUB_TOKEN"
-mgoa publish .
+mgoa publish --mirror .
 ```
 
 MGOA also accepts:
@@ -34,7 +75,7 @@ MGOA also accepts:
 - `MGOA_PUBLISH_BRANCH` (default: `main`)
 - `MGOA_PUBLISH_BASE_URL` (optional public mirror base URL; defaults to the GitHub Pages URL derived from the repository)
 
-Or pass `--repository owner/name`, `--branch branch-name` and `--base-url https://example.github.io/project/mgoa` to the publish command. The token is never stored in the project manifest, package archive, lockfile, or repository.
+Or pass `--repository owner/name`, `--branch branch-name` and `--base-url https://example.github.io/project/mgoa` together with `--mirror` to the publish command. The token is never stored in the project manifest, package archive, lockfile, or repository.
 
 ## What publication does
 
