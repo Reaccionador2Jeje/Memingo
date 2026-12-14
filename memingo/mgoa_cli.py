@@ -105,7 +105,7 @@ def main(argv=None):
                 "mgoa install <package>  Install package commands globally",
                 "mgoa install            Install project dependencies",
                 "mgoa list               Inspect installed dependencies",
-                "mgoa publish <dir>      Publish a package to the public mirror",
+                "mgoa publish <dir>      Publish a package to AtDev Accounts",
             ])
             tip("Use mgoa --help for the complete command catalog.")
             return 0
