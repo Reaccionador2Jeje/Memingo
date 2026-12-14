@@ -135,18 +135,18 @@ class MemingoLanguageTests(unittest.TestCase):
 
     def test_classic_meme_language_builtins(self):
         source = (
-            'vibe doge = meme("doge")\\n'
-            'spill doge.name\\n'
-            'spill doge.year\\n'
-            'spill doge.era\\n'
-            'vibe nyan = meme_caption("Nyan Cat", "Rainbow deployment!")\\n'
-            'spill nyan.format\\n'
-            'spill nyan.alt\\n'
-            'vibe reaction = meme_react("this-is-fine", "CI is still red")\\n'
-            'spill reaction.kind\\n'
-            'spill reaction.alt\\n'
-            'spill headcount(meme_catalog())\\n'
-            'spill headcount(meme_catalog("rage"))\\n'
+            'vibe doge = meme("doge")\n'
+            'spill doge.name\n'
+            'spill doge.year\n'
+            'spill doge.era\n'
+            'vibe nyan = meme_caption("Nyan Cat", "Rainbow deployment!")\n'
+            'spill nyan.format\n'
+            'spill nyan.alt\n'
+            'vibe reaction = meme_react("this-is-fine", "CI is still red")\n'
+            'spill reaction.kind\n'
+            'spill reaction.alt\n'
+            'spill headcount(meme_catalog())\n'
+            'spill headcount(meme_catalog("rage"))\n'
             'spill headcount(meme_search("cat"))'
         )
         self.assertEqual(
@@ -159,7 +159,7 @@ class MemingoLanguageTests(unittest.TestCase):
         )
 
     def test_classic_meme_registry_is_defensive_and_validated(self):
-        self.assertEqual(execute('vibe entry = meme("trollface")\\nspill entry.id'), ["trollface"])
+        self.assertEqual(execute('vibe entry = meme("trollface")\nspill entry.id'), ["trollface"])
         with self.assertRaises(RuntimeErrorMemingo):
             execute('spill meme("not-a-real-meme")')
         with self.assertRaises(RuntimeErrorMemingo):
