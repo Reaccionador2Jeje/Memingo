@@ -923,6 +923,81 @@ def _read_github_registry(repository, branch, token):
     return registry
 
 
+def publish_to_atdev(directory=".", output="dist"):
+    """Publish a package to the AtDev Accounts registry using the saved CLI session."""
+    from .auth import load_access_token
+
+    root = Path(directory).resolve()
+    manifest_path = root / MANIFEST
+    if not manifest_path.is_file():
+        manifest_path = root / "package.toml"
+    if not manifest_path.is_file():
+        raise PackageError("Missing memingo.toml or package.toml")
+
+    manifest = _load_toml(manifest_path)
+    package = manifest.get("package")
+    if not isinstance(package, dict):
+        raise PackageError("Manifest is missing a [package] section")
+    name = _validate_package_name(package.get("name"))
+    version = _validate_version(package.get("version"))
+    executables = manifest.get("executables", {})
+    if not isinstance(executables, dict):
+        raise PackageError("[executables] must be a table")
+    package_type = str(package.get("type") or ("tool" if executables else "library"))
+    if package_type not in ("library", "tool", "application"):
+        raise PackageError("Package type must be library, tool or application")
+
+    archive = publish_package(root, output)
+    archive_bytes = archive.read_bytes()
+    if len(archive_bytes) > 8 * 1024 * 1024:
+        raise PackageError("AtDev Accounts accepts package archives up to 8 MiB")
+    metadata = {
+        "name": name,
+        "version": version,
+        "description": str(package.get("description") or ""),
+        "type": package_type,
+        "license": str(package.get("license") or ""),
+        "homepage": str(package.get("homepage") or ""),
+        "executables": executables,
+    }
+    boundary = "----mgoa-" + os.urandom(18).hex()
+    metadata_bytes = json.dumps(metadata, ensure_ascii=False).encode("utf-8")
+    body = b"".join([
+        f"--{boundary}\\r\\nContent-Disposition: form-data; name=\\"metadata\\"\\r\\nContent-Type: application/json; charset=utf-8\\r\\n\\r\\n".encode("utf-8"),
+        metadata_bytes,
+        f"\\r\\n--{boundary}\\r\\nContent-Disposition: form-data; name=\\"archive\\"; filename=\\"{archive.name}\\"\\r\\nContent-Type: application/zip\\r\\n\\r\\n".encode("utf-8"),
+        archive_bytes,
+        f"\\r\\n--{boundary}--\\r\\n".encode("utf-8"),
+    ])
+    token = load_access_token()
+    request = urllib.request.Request(
+        "https://atdev-accounts.cristopheriguaran-7.workers.dev/api/mgoa/packages",
+        data=body,
+        method="POST",
+        headers={
+            "Authorization": "Bearer " + token,
+            "Content-Type": "multipart/form-data; boundary=" + boundary,
+            "Accept": "application/json",
+            "User-Agent": "mgoa-package-manager",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=90) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        try:
+            detail = json.loads(error.read().decode("utf-8"))
+            message = detail.get("detail") or detail.get("error")
+        except (UnicodeError, json.JSONDecodeError):
+            message = None
+        if error.code == 401:
+            raise PackageError("AtDev session expired. Run 'mgoa login' again.") from error
+        raise PackageError(message or f"AtDev Accounts rejected the package ({error.code})") from error
+    except (urllib.error.URLError, TimeoutError) as error:
+        raise PackageError(f"Could not reach AtDev Accounts: {error}") from error
+    return result
+
+
 def publish_to_mirror(
     directory=".",
     output="dist",
