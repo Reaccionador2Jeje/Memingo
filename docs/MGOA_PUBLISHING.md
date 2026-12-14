@@ -69,6 +69,18 @@ Running `mgoa install` without a package name still installs the current project
 
 The installer verifies the archive SHA-256, package name and version, executable paths, and that the commands declared by the archive match the registry metadata. It refuses to overwrite a command already owned by another program.
 
+## Sign in to AtDev Accounts from the CLI
+
+The CLI supports the same AtDev developer identity as the registry website:
+
+```bash
+mgoa login
+mgoa whoami
+mgoa logout
+```
+
+`mgoa login` opens AtDev Accounts in the system browser and completes an OAuth 2.0 Authorization Code + PKCE flow through a temporary localhost callback. On Termux installations where automatic browser launching is unavailable, use `mgoa login --no-browser` and open the printed URL. The CLI stores its short-lived access token in the private user config directory, not in the project. Re-run `mgoa login` after the token expires.
+
 ## Publish from the website with AtDev Accounts
 
 Open the [MGOA Registry](https://reaccionador2jeje.github.io/Memingo/mgoa/), sign in with AtDev Accounts, complete the package metadata, and upload a ZIP containing `memingo.toml` (or `package.toml`) and the package files. The current website upload limit is 8 MiB.
