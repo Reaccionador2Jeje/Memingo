@@ -927,6 +927,7 @@ def publish_to_atdev(directory=".", output="dist"):
     """Publish a package to the AtDev Accounts registry using the saved CLI session."""
     from .auth import load_access_token
 
+    token = load_access_token()
     root = Path(directory).resolve()
     manifest_path = root / MANIFEST
     if not manifest_path.is_file():
@@ -969,7 +970,6 @@ def publish_to_atdev(directory=".", output="dist"):
         archive_bytes,
         f"\r\n--{boundary}--\r\n".encode("utf-8"),
     ])
-    token = load_access_token()
     request = urllib.request.Request(
         "https://atdev-accounts.cristopheriguaran-7.workers.dev/api/mgoa/packages",
         data=body,
