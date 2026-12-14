@@ -82,4 +82,12 @@ The Memingo website is served from `site/`; wait for its GitHub Pages deployment
 
 ## CLI publishing
 
-The existing `mgoa publish` command remains available for maintainers who publish directly to the GitHub Pages mirror. It still requires `MGOA_PUBLISH_TOKEN` with Contents write permission. This is separate from the AtDev Accounts website publishing API.
+After `mgoa login`, publish directly to AtDev Accounts with:
+
+```bash
+mgoa publish .
+```
+
+The CLI builds the package ZIP, includes manifest metadata and declared executables, and uploads it with the AtDev access token. The API records the signed-in account as owner and enforces the same ownership and immutable-version rules as website publishing. No GitHub token is needed.
+
+The legacy GitHub Pages mirror remains available through `mgoa publish --mirror`; that path still requires `MGOA_PUBLISH_TOKEN` with Contents write permission.
