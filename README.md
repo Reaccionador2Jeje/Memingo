@@ -154,9 +154,33 @@ memingo test
 
 ## Install Memingo
 
-No `pip` is required. The official installers copy the Memingo runtime and create native commands for both `memingo` and `mgoa`.
+No `pip` is required. The recommended Linux/macOS method is the one-line installer: it downloads the latest source from the public GitHub repository and runs the official installer. It creates native commands for both `memingo` and `mgoa`.
 
-### Linux and macOS
+### Linux, macOS and Termux (Ubuntu/proot)
+
+Using `curl`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Reaccionador2Jeje/Memingo/main/install.sh | sh
+```
+
+Or using `wget`:
+
+```bash
+wget -qO- https://raw.githubusercontent.com/Reaccionador2Jeje/Memingo/main/install.sh | sh
+```
+
+If the commands are not found in the current terminal, add the user-local bin directory to PATH:
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+memingo --version
+mgoa --version
+```
+
+The bootstrap installer requires `tar`, Python 3.10 or newer, and either `curl` or `wget`. It installs into the current user's home directory; it does not require `sudo` or `pip`.
+
+### Manual Linux/macOS installation
 
 ```bash
 chmod +x scripts/install.sh scripts/uninstall.sh
