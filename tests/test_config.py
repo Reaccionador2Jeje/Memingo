@@ -19,7 +19,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(match.group(1), version)
 
     def test_shared_defaults(self):
-        self.assertTrue(DEFAULT_REGISTRY.endswith("/mgoa/index.json"))
+        self.assertTrue(DEFAULT_REGISTRY.endswith("/api/mgoa/registry"))
         self.assertEqual(DEFAULT_MANIFEST, "memingo.toml")
         self.assertEqual(DEFAULT_LOCKFILE, "memingo.lock.json")
 
