@@ -7,6 +7,7 @@ from .cli import (
     tip, command_header, CYAN, GREEN, YELLOW,
 )
 from .completion import mgoa_completion
+from .auth import AuthError, login as atdev_login, logout as atdev_logout, user_info
 from .mgoa import (
     PackageError, add_package, install_project, list_installed, package_info,
     publish_package, publish_to_mirror, remove_package, search_registry,
@@ -74,6 +75,11 @@ def main(argv=None):
     apps_parser = subparsers.add_parser("apps", help="List standalone applications installed by MGOA")
     apps_parser.add_argument("--system", action="store_true")
 
+    login_parser = subparsers.add_parser("login", help="Sign in with your AtDev Accounts")
+    login_parser.add_argument("--no-browser", action="store_true", help="Print the sign-in URL instead of opening a browser")
+    subparsers.add_parser("logout", help="Sign out from AtDev Accounts on this device")
+    subparsers.add_parser("whoami", help="Show the signed-in AtDev Accounts identity")
+
     completion_parser = subparsers.add_parser("completion", help="Print shell completion scripts")
     completion_parser.add_argument("shell", choices=("bash", "zsh", "fish"))
 
@@ -98,6 +104,31 @@ def main(argv=None):
                 "mgoa publish <dir>      Publish a package to the public mirror",
             ])
             tip("Use mgoa --help for the complete command catalog.")
+            return 0
+        if args.command == "login":
+            profile = atdev_login(open_browser=not args.no_browser)
+            heading("Signed in with AtDev Accounts")
+            key_value([
+                ("Name", profile.get("name") or "AtDev user"),
+                ("Email", profile.get("email") or "-"),
+                ("AtDev ID", profile.get("sub") or "-"),
+            ])
+            success("Your MGOA CLI session is ready.")
+            return 0
+        if args.command == "logout":
+            if atdev_logout():
+                success("Signed out from AtDev Accounts on this device.")
+            else:
+                info("No saved AtDev Accounts session was found.")
+            return 0
+        if args.command == "whoami":
+            profile = user_info()
+            heading("AtDev Accounts identity")
+            key_value([
+                ("Name", profile.get("name") or "AtDev user"),
+                ("Email", profile.get("email") or "-"),
+                ("AtDev ID", profile.get("sub") or "-"),
+            ])
             return 0
         if args.command == "completion":
             print(mgoa_completion(args.shell), end="")
@@ -227,7 +258,7 @@ def main(argv=None):
         banner(__version__, "MEMINGO PACKAGE MANAGER")
         parser.print_help()
         return 2
-    except (PackageError, FileNotFoundError, ValueError) as exception:
+    except (PackageError, AuthError, FileNotFoundError, ValueError) as exception:
         error(f"mgoa: {exception}")
         return 1
     except KeyboardInterrupt:
