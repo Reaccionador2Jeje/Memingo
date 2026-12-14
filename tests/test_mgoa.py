@@ -9,6 +9,7 @@ import threading
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 from memingo.interpreter import execute
 from memingo.mgoa import (
@@ -154,6 +155,41 @@ class MgoaTests(unittest.TestCase):
                     os.environ.pop("MGOA_BIN_DIR", None)
                 else:
                     os.environ["MGOA_BIN_DIR"] = old_bin
+
+    def test_publish_to_atdev_uses_saved_account_and_multipart_archive(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            package = write_package(root, "demo-tool")
+            (package / "memingo.toml").write_text(
+                '[package]\\nname = "demo-tool"\\nversion = "0.1.0"\\nentry = "main.mgo"\\n'
+                'description = "CLI demo"\\n[executables]\\ndemo-tool = "main.mgo"\\n',
+                encoding="utf-8",
+            )
+            class FakeResponse:
+                def __enter__(self):
+                    return self
+                def __exit__(self, *_args):
+                    return False
+                def read(self):
+                    return json.dumps({
+                        "name": "demo-tool",
+                        "version": "0.1.0",
+                        "sha256": "abc123",
+                        "archive_url": "https://registry.example/demo-tool/archive",
+                    }).encode("utf-8")
+
+            with patch("memingo.auth.load_access_token", return_value="atdev-test-token"), \\
+                 patch("memingo.mgoa.urllib.request.urlopen", return_value=FakeResponse()) as open_url:
+                from memingo.mgoa import publish_to_atdev
+                result = publish_to_atdev(package, root / "dist")
+
+            self.assertEqual(result["name"], "demo-tool")
+            request = open_url.call_args.args[0]
+            self.assertEqual(request.get_header("Authorization"), "Bearer atdev-test-token")
+            self.assertIn("multipart/form-data; boundary=", request.get_header("Content-type"))
+            self.assertIn(b'name="metadata"', request.data)
+            self.assertIn(b'name="archive"', request.data)
+            self.assertIn(b'"demo-tool": "main.mgo"', request.data)
 
     def test_local_package_publish_install_and_borrow(self):
         with tempfile.TemporaryDirectory() as temporary:
