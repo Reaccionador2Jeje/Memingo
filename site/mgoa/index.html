@@ -133,6 +133,7 @@ async function load(){
   document.getElementById("community-count").textContent=packages.length-officialCount;
   status.textContent="Índice actualizado · "+new Date().toLocaleDateString("es-CL");
   render();
+  if(currentUser)showSignedIn(currentUser);
  }catch(error){
   status.textContent="No se pudo cargar el índice";
   resultCount.textContent="Registro temporalmente no disponible";
