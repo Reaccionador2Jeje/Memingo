@@ -152,6 +152,15 @@ class SemanticAnalyzer:
             else:
                 self._expression(node)
 
+    def _namespace_value(self, node):
+        if isinstance(node, Variable):
+            return self.namespaces.get(node.name)
+        if isinstance(node, Get) and isinstance(node.key, Literal):
+            parent = self._namespace_value(node.target)
+            if isinstance(parent, dict):
+                return parent.get(node.key.value)
+        return None
+
     def _inside_function(self):
         scope = self.scope
         while scope is not None:
@@ -189,14 +198,15 @@ class SemanticAnalyzer:
                         f"'{node.callee.name}' expects {expected} argument(s), got {len(node.arguments)}",
                         node,
                     )
-            elif isinstance(node.callee, Get) and isinstance(node.callee.target, Variable) and isinstance(node.callee.key, Literal):
-                namespace = self.namespaces.get(node.callee.target.name)
-                if namespace is not None:
-                    member = namespace.get(node.callee.key.value)
-                    if node.callee.key.value not in namespace:
-                        self._report("1008", f"module '{node.callee.target.name}' does not export '{node.callee.key.value}'", node)
+            elif isinstance(node.callee, Get) and isinstance(node.callee.key, Literal):
+                namespace = self._namespace_value(node.callee.target)
+                if isinstance(namespace, dict):
+                    member_name = node.callee.key.value
+                    member = namespace.get(member_name)
+                    if member_name not in namespace:
+                        self._report("1008", f"module member '{member_name}' is not exported", node)
                     elif isinstance(member, int) and member != len(node.arguments):
-                        self._report("1007", f"'{node.callee.target.name}.{node.callee.key.value}' expects {member} argument(s), got {len(node.arguments)}", node)
+                        self._report("1007", f"module ritual '{member_name}' expects {member} argument(s), got {len(node.arguments)}", node)
         elif isinstance(node, Binary):
             self._expression(node.left)
             self._expression(node.right)
@@ -211,10 +221,10 @@ class SemanticAnalyzer:
         elif isinstance(node, Get):
             self._expression(node.target)
             self._expression(node.key)
-            if isinstance(node.target, Variable) and isinstance(node.key, Literal):
-                namespace = self.namespaces.get(node.target.name)
-                if namespace is not None and node.key.value not in namespace:
-                    self._report("1008", f"module '{node.target.name}' does not export '{node.key.value}'", node)
+            if isinstance(node.key, Literal):
+                namespace = self._namespace_value(node.target)
+                if isinstance(namespace, dict) and node.key.value not in namespace:
+                    self._report("1008", f"module member '{node.key.value}' is not exported", node)
         elif isinstance(node, Literal):
             return
 
