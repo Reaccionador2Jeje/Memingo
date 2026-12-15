@@ -269,7 +269,7 @@ class Interpreter:
                     raise RuntimeErrorMemingo(f"Invalid module alias '{node.alias}'")
                 if node.alias in self.environment.values:
                     raise RuntimeErrorMemingo(f"Module alias '{node.alias}' is already declared")
-            module_environment = Environment(self.environment)
+            module_environment = Environment(self.global_environment)
             previous = self.environment
             self._loading_packages.add(package_name)
             try:
