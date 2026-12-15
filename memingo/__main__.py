@@ -209,7 +209,7 @@ def _borrowed_semantic_symbols(program, project_root):
 
 
 def _borrowed_semantic_namespaces(program, project_root):
-    """Collect explicit namespace aliases and their statically visible exports."""
+    """Collect namespace aliases and recursively visible package exports."""
     project_root = Path(project_root).resolve()
     lock_path = project_root / "memingo.lock.json"
     try:
@@ -220,33 +220,30 @@ def _borrowed_semantic_namespaces(program, project_root):
     if not isinstance(dependencies, dict):
         dependencies = {}
 
-    namespaces = {}
-    for borrow in program.statements:
-        if not isinstance(borrow, Borrow) or not borrow.alias:
-            continue
-        if not isinstance(borrow.package, Literal) or not isinstance(borrow.package.value, str):
-            continue
-        package_name = borrow.package.value
-        if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*$", package_name):
-            continue
+    def package_exports(package_name, visited):
+        if package_name in visited or not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*$", package_name):
+            return {}
+        visited = set(visited)
+        visited.add(package_name)
         package_dir = project_root / ".memingo" / "packages" / package_name
         record = dependencies.get(package_name, {})
         entry = record.get("entry", "main.mgo") if isinstance(record, dict) else "main.mgo"
         if not isinstance(entry, str) or not entry:
-            continue
+            return {}
         packages_root = (project_root / ".memingo" / "packages").resolve()
         package_root = package_dir.resolve()
         if package_root != packages_root and packages_root not in package_root.parents:
-            continue
+            return {}
         entry_path = (package_dir / entry).resolve()
         if entry_path != package_root and package_root not in entry_path.parents:
-            continue
+            return {}
         if not entry_path.is_file():
-            continue
+            return {}
         try:
             module = parse(entry_path.read_text(encoding="utf-8"))
         except (OSError, UnicodeError, LexerError, ParseError):
-            continue
+            return {}
+
         explicit = [item.declaration for item in module.statements if isinstance(item, Export)]
         declarations = explicit if explicit else module.statements
         exports = {}
@@ -255,7 +252,28 @@ def _borrowed_semantic_namespaces(program, project_root):
                 exports[declaration.name] = None
             elif isinstance(declaration, Function):
                 exports[declaration.name] = len(declaration.params)
-        namespaces[borrow.alias] = exports
+
+        if not explicit:
+            for statement in module.statements:
+                if not isinstance(statement, Borrow):
+                    continue
+                if not isinstance(statement.package, Literal) or not isinstance(statement.package.value, str):
+                    continue
+                nested = package_exports(statement.package.value, visited)
+                if statement.alias:
+                    exports[statement.alias] = nested
+                else:
+                    exports.update(nested)
+        return exports
+
+    namespaces = {}
+    for borrow in program.statements:
+        if (
+            isinstance(borrow, Borrow) and borrow.alias
+            and isinstance(borrow.package, Literal)
+            and isinstance(borrow.package.value, str)
+        ):
+            namespaces[borrow.alias] = package_exports(borrow.package.value, set())
     return namespaces
 
 
