@@ -24,7 +24,8 @@ from .cli import (
     status_bar, tip, command_header, CYAN, GREEN, YELLOW,
 )
 from .completion import memingo_completion
-from .lsp import run_language_server\nfrom .semantic import analyze as analyze_semantics
+from .lsp import run_language_server
+from .semantic import analyze as analyze_semantics
 
 
 def run_ide_web(host="127.0.0.1", port=3000) -> int:
@@ -165,7 +166,13 @@ def check_sources(paths, syntax_only=False) -> int:
     checked = 0
     for source_file in files:
         try:
-            program = parse(source_file.read_text(encoding="utf-8"))\n            if not syntax_only:\n                diagnostics = analyze_semantics(program, str(source_file))\n                for diagnostic in diagnostics:\n                    print(f"{source_file}:{diagnostic}", file=sys.stderr)\n                if diagnostics:\n                    return 1
+            program = parse(source_file.read_text(encoding="utf-8"))
+            if not syntax_only:
+                diagnostics = analyze_semantics(program, str(source_file))
+                for diagnostic in diagnostics:
+                    print(f"{source_file}:{diagnostic}", file=sys.stderr)
+                if diagnostics:
+                    return 1
         except (LexerError, ParseError, UnicodeError, OSError) as error:
             print(f"Memingo error: {source_file}: {error}", file=sys.stderr)
             return 1
@@ -644,7 +651,8 @@ def _main(argv=None) -> int:
     eval_parser.add_argument("--project", default=".", help="Project directory used for borrow and .env")
 
     check_parser = subparsers.add_parser("check", help="Parse Memingo files without running them")
-    check_parser.add_argument("paths", nargs="*", default=["."], help="Files or directories to check")\n    check_parser.add_argument("--syntax-only", action="store_true", help="Only parse syntax; skip semantic analysis")\n    check_parser.add_argument("--syntax-only", action="store_true", help="Only parse syntax; skip semantic analysis")
+    check_parser.add_argument("paths", nargs="*", default=["."], help="Files or directories to check")
+    check_parser.add_argument("--syntax-only", action="store_true", help="Only parse syntax; skip semantic analysis")\n    check_parser.add_argument("--syntax-only", action="store_true", help="Only parse syntax; skip semantic analysis")
 
     stats_parser = subparsers.add_parser("stats", help="Summarize Memingo source files in a project")
     stats_parser.add_argument("directory", nargs="?", default=".")
