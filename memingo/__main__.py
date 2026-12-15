@@ -202,9 +202,10 @@ def _borrowed_semantic_symbols(program, project_root):
                 symbols.setdefault(statement.name, None)
             elif isinstance(statement, Function):
                 symbols.setdefault(statement.name, len(statement.params))
-        for statement in module.statements:
-            if isinstance(statement, Borrow) and statement.alias is None and isinstance(statement.package, Literal) and isinstance(statement.package.value, str):
-                pending.append(statement.package.value)
+        if not explicit:
+            for statement in module.statements:
+                if isinstance(statement, Borrow) and statement.alias is None and isinstance(statement.package, Literal) and isinstance(statement.package.value, str):
+                    pending.append(statement.package.value)
     return symbols
 
 
