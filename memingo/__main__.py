@@ -18,7 +18,7 @@ from .formatter import format_source
 from .mgoa import PackageError, add_package, install_project, remove_package
 from .lexer import LexerError
 from .packages import ensure_project, init_project, read_manifest, resolve_entry
-from .parser import Borrow, Function, Let, Literal, ParseError, parse
+from .parser import Borrow, Export, Function, Let, Literal, ParseError, parse
 from .server import MemingoApp, serve, serve_app
 from .cli import (
     banner, heading, key_value, success, info, error, warning, table, panel,
@@ -169,8 +169,8 @@ def _borrowed_semantic_symbols(program, project_root):
     pending = [
         node.package.value
         for node in program.statements
-        if isinstance(node, Borrow) and isinstance(node.package, Literal)
-        and isinstance(node.package.value, str)
+        if isinstance(node, Borrow) and node.alias is None
+        and isinstance(node.package, Literal) and isinstance(node.package.value, str)
     ]
     while pending:
         package_name = pending.pop()
@@ -197,9 +197,57 @@ def _borrowed_semantic_symbols(program, project_root):
                 symbols.setdefault(statement.name, None)
             elif isinstance(statement, Function):
                 symbols.setdefault(statement.name, len(statement.params))
-            elif isinstance(statement, Borrow) and isinstance(statement.package, Literal) and isinstance(statement.package.value, str):
+            elif isinstance(statement, Borrow) and statement.alias is None and isinstance(statement.package, Literal) and isinstance(statement.package.value, str):
                 pending.append(statement.package.value)
     return symbols
+
+
+def _borrowed_semantic_namespaces(program, project_root):
+    """Collect explicit namespace aliases and their statically visible exports."""
+    project_root = Path(project_root).resolve()
+    lock_path = project_root / "memingo.lock.json"
+    try:
+        lock = json.loads(lock_path.read_text(encoding="utf-8")) if lock_path.is_file() else {}
+    except (json.JSONDecodeError, OSError, UnicodeError):
+        lock = {}
+    dependencies = lock.get("dependencies", {}) if isinstance(lock, dict) else {}
+    if not isinstance(dependencies, dict):
+        dependencies = {}
+
+    namespaces = {}
+    for borrow in program.statements:
+        if not isinstance(borrow, Borrow) or not borrow.alias:
+            continue
+        if not isinstance(borrow.package, Literal) or not isinstance(borrow.package.value, str):
+            continue
+        package_name = borrow.package.value
+        if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*$", package_name):
+            continue
+        package_dir = project_root / ".memingo" / "packages" / package_name
+        record = dependencies.get(package_name, {})
+        entry = record.get("entry", "main.mgo") if isinstance(record, dict) else "main.mgo"
+        if not isinstance(entry, str) or not entry:
+            continue
+        package_root = package_dir.resolve()
+        entry_path = (package_dir / entry).resolve()
+        if entry_path != package_root and package_root not in entry_path.parents:
+            continue
+        if not entry_path.is_file():
+            continue
+        try:
+            module = parse(entry_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, LexerError, ParseError):
+            continue
+        explicit = [item.declaration for item in module.statements if isinstance(item, Export)]
+        declarations = explicit if explicit else module.statements
+        exports = {}
+        for declaration in declarations:
+            if isinstance(declaration, Let):
+                exports[declaration.name] = None
+            elif isinstance(declaration, Function):
+                exports[declaration.name] = len(declaration.params)
+        namespaces[borrow.alias] = exports
+    return namespaces
 
 
 def check_sources(paths, syntax_only=False) -> int:
@@ -231,8 +279,10 @@ def check_sources(paths, syntax_only=False) -> int:
                         project_root = parent
                         break
                 imported_symbols = _borrowed_semantic_symbols(program, project_root)
+                imported_namespaces = _borrowed_semantic_namespaces(program, project_root)
                 diagnostics = analyze_semantics(
-                    program, str(source_file), imported_symbols=imported_symbols
+                    program, str(source_file), imported_symbols=imported_symbols,
+                    imported_namespaces=imported_namespaces,
                 )
                 for diagnostic in diagnostics:
                     print(f"{source_file}:{diagnostic}", file=sys.stderr)
