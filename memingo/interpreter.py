@@ -79,6 +79,7 @@ class Interpreter:
         self.project_directory = Path(project_directory).resolve()
         self.output = []
         self.debug_trace = None
+        self._loading_packages = set()
         env_path = self.project_directory / ".env"
         if env_path.exists():
             for line in env_path.read_text(encoding="utf-8").splitlines():
@@ -252,12 +253,17 @@ class Interpreter:
             entry = record.get("entry", "main.mgo") if isinstance(record, dict) else "main.mgo"
             if not isinstance(entry, str) or not entry:
                 raise RuntimeErrorMemingo(f"Borrowed package '{package_name}' has an invalid entry point")
+            packages_root = (self.project_directory / ".memingo" / "packages").resolve()
             package_root = package_dir.resolve()
+            if package_root != packages_root and packages_root not in package_root.parents:
+                raise RuntimeErrorMemingo(f"Borrowed package '{package_name}' resolves outside the package store")
             entry_path = (package_dir / entry).resolve()
             if entry_path != package_root and package_root not in entry_path.parents:
                 raise RuntimeErrorMemingo(f"Borrowed package '{package_name}' has an unsafe entry point")
             if not entry_path.is_file():
                 raise RuntimeErrorMemingo(f"Borrowed package '{package_name}' is not installed")
+            if package_name in self._loading_packages:
+                raise RuntimeErrorMemingo(f"Circular module import detected for '{package_name}'")
             if node.alias is not None:
                 if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", node.alias):
                     raise RuntimeErrorMemingo(f"Invalid module alias '{node.alias}'")
@@ -265,6 +271,7 @@ class Interpreter:
                     raise RuntimeErrorMemingo(f"Module alias '{node.alias}' is already declared")
             module_environment = Environment(self.environment)
             previous = self.environment
+            self._loading_packages.add(package_name)
             try:
                 try:
                     module_source = entry_path.read_text(encoding="utf-8")
@@ -281,6 +288,7 @@ class Interpreter:
                 self.execute_block(module_program.statements, module_environment)
             finally:
                 self.environment = previous
+                self._loading_packages.discard(package_name)
             if explicit_exports:
                 exported_values = {
                     name: module_environment.values[name]
