@@ -207,7 +207,11 @@ def check_sources(paths, syntax_only=False) -> int:
     for input_path in paths:
         path = Path(input_path)
         if path.is_dir():
-            files.extend(sorted(path.rglob("*.mgo")))
+            excluded = {".git", ".memingo", "dist", "__pycache__", "node_modules", ".venv"}
+            files.extend(
+                source_file for source_file in sorted(path.rglob("*.mgo"))
+                if not (excluded & set(source_file.relative_to(path).parts))
+            )
         elif path.exists():
             files.append(path)
         else:
