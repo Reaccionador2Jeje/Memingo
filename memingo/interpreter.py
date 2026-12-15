@@ -267,8 +267,8 @@ class Interpreter:
             if node.alias is not None:
                 if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", node.alias):
                     raise RuntimeErrorMemingo(f"Invalid module alias '{node.alias}'")
-                if node.alias in self.environment.values:
-                    raise RuntimeErrorMemingo(f"Module alias '{node.alias}' is already declared")
+                if node.alias in self.environment.values or node.alias in self.global_environment.values:
+                    raise RuntimeErrorMemingo(f"Module alias '{node.alias}' is already declared or shadows a built-in")
             module_environment = Environment(self.global_environment)
             previous = self.environment
             self._loading_packages.add(package_name)
