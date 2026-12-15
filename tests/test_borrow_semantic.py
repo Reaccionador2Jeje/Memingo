@@ -94,6 +94,42 @@ class BorrowedModuleSemanticTests(unittest.TestCase):
                     project_directory=root,
                 )
 
+    def test_module_cannot_read_callers_local_variables(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            package = root / ".memingo" / "packages" / "probe"
+            package.mkdir(parents=True)
+            (package / "main.mgo").write_text("spill caller_secret\n", encoding="utf-8")
+            (root / "memingo.lock.json").write_text(
+                json.dumps({"dependencies": {"probe": {"entry": "main.mgo"}}}),
+                encoding="utf-8",
+            )
+            with self.assertRaises(RuntimeErrorMemingo):
+                execute(
+                    'vibe caller_secret = "private"\nborrow "probe"',
+                    project_directory=root,
+                )
+
+    def test_circular_module_import_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            packages = root / ".memingo" / "packages"
+            first = packages / "first"
+            second = packages / "second"
+            first.mkdir(parents=True)
+            second.mkdir(parents=True)
+            (first / "main.mgo").write_text('borrow "second"\n', encoding="utf-8")
+            (second / "main.mgo").write_text('borrow "first"\n', encoding="utf-8")
+            (root / "memingo.lock.json").write_text(
+                json.dumps({"dependencies": {
+                    "first": {"entry": "main.mgo"},
+                    "second": {"entry": "main.mgo"},
+                }}),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(RuntimeErrorMemingo, "Circular module import"):
+                execute('borrow "first"', project_directory=root)
+
     def test_namespace_semantics_validate_exports_and_arity(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
