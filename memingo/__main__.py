@@ -182,7 +182,10 @@ def _borrowed_semantic_symbols(program, project_root):
         entry = record.get("entry", "main.mgo") if isinstance(record, dict) else "main.mgo"
         if not isinstance(entry, str) or not entry:
             continue
+        packages_root = (project_root / ".memingo" / "packages").resolve()
         package_root = package_dir.resolve()
+        if package_root != packages_root and packages_root not in package_root.parents:
+            continue
         entry_path = (package_dir / entry).resolve()
         if entry_path != package_root and package_root not in entry_path.parents:
             continue
@@ -231,7 +234,10 @@ def _borrowed_semantic_namespaces(program, project_root):
         entry = record.get("entry", "main.mgo") if isinstance(record, dict) else "main.mgo"
         if not isinstance(entry, str) or not entry:
             continue
+        packages_root = (project_root / ".memingo" / "packages").resolve()
         package_root = package_dir.resolve()
+        if package_root != packages_root and packages_root not in package_root.parents:
+            continue
         entry_path = (package_dir / entry).resolve()
         if entry_path != package_root and package_root not in entry_path.parents:
             continue
