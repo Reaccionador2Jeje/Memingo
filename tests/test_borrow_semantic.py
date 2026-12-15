@@ -57,7 +57,7 @@ class BorrowedModuleSemanticTests(unittest.TestCase):
             package = root / ".memingo" / "packages" / "mathkit"
             package.mkdir(parents=True)
             (package / "main.mgo").write_text(
-                "vibe secret = 7\\nritual add(a, b) { drop a + b }\\n",
+                "vibe secret = 7\nritual add(a, b) { drop a + b }\n",
                 encoding="utf-8",
             )
             (root / "memingo.lock.json").write_text(
@@ -65,7 +65,7 @@ class BorrowedModuleSemanticTests(unittest.TestCase):
                 encoding="utf-8",
             )
             output = execute(
-                'borrow "mathkit" as mathkit\\nspill mathkit.add(2, 3)\\nspill mathkit.secret',
+                'borrow "mathkit" as mathkit\nspill mathkit.add(2, 3)\nspill mathkit.secret',
                 project_directory=root,
             )
             self.assertEqual(output, ["5", "7"])
@@ -76,7 +76,7 @@ class BorrowedModuleSemanticTests(unittest.TestCase):
             package = root / ".memingo" / "packages" / "mathkit"
             package.mkdir(parents=True)
             (package / "main.mgo").write_text(
-                "vibe secret = 7\\nexport ritual add(a, b) { drop a + b }\\n",
+                "vibe secret = 7\nexport ritual add(a, b) { drop a + b }\n",
                 encoding="utf-8",
             )
             (root / "memingo.lock.json").write_text(
@@ -84,13 +84,13 @@ class BorrowedModuleSemanticTests(unittest.TestCase):
                 encoding="utf-8",
             )
             output = execute(
-                'borrow "mathkit" as mathkit\\nspill mathkit.add(2, 3)',
+                'borrow "mathkit" as mathkit\nspill mathkit.add(2, 3)',
                 project_directory=root,
             )
             self.assertEqual(output, ["5"])
             with self.assertRaises(RuntimeErrorMemingo):
                 execute(
-                    'borrow "mathkit" as mathkit\\nspill mathkit.secret',
+                    'borrow "mathkit" as mathkit\nspill mathkit.secret',
                     project_directory=root,
                 )
 
@@ -100,14 +100,14 @@ class BorrowedModuleSemanticTests(unittest.TestCase):
             package = root / ".memingo" / "packages" / "mathkit"
             package.mkdir(parents=True)
             (package / "main.mgo").write_text(
-                "vibe secret = 7\\nexport ritual add(a, b) { drop a + b }\\n",
+                "vibe secret = 7\nexport ritual add(a, b) { drop a + b }\n",
                 encoding="utf-8",
             )
             (root / "memingo.lock.json").write_text(
                 json.dumps({"dependencies": {"mathkit": {"entry": "main.mgo"}}}),
                 encoding="utf-8",
             )
-            program = parse('borrow "mathkit" as mathkit\\nmathkit.add(1)\\nspill mathkit.secret')
+            program = parse('borrow "mathkit" as mathkit\nmathkit.add(1)\nspill mathkit.secret')
             namespaces = _borrowed_semantic_namespaces(program, root)
             diagnostics = analyze(program, imported_namespaces=namespaces)
             self.assertEqual(sum(item.code == "1007" for item in diagnostics), 1)
