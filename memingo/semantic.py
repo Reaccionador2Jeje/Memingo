@@ -154,7 +154,11 @@ class SemanticAnalyzer:
             if self.scope.resolve(node.name) is None:
                 self._report("1006", f"undefined name '{node.name}'", node)
         elif isinstance(node, Call):
-            self._expression(node.callee)
+            if isinstance(node.callee, Variable):
+                if self.scope.resolve(node.callee.name) is None:
+                    self._report("1006", f"undefined name '{node.callee.name}'", node)
+            else:
+                self._expression(node.callee)
             for argument in node.arguments:
                 self._expression(argument)
             if isinstance(node.callee, Variable):
