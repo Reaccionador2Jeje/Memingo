@@ -10,7 +10,7 @@ class Token:
 
 
 KEYWORDS = {
-    "vibe", "ritual", "drop", "when", "nah", "grind", "spill", "borrow",
+    "vibe", "ritual", "drop", "when", "nah", "grind", "spill", "borrow", "export",
     "based", "cringe", "ghost",
 }
 
