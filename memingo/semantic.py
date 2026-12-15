@@ -6,7 +6,7 @@ return placement and known user-function arity without executing user code.
 from dataclasses import dataclass
 
 from .parser import (
-    Assign, Binary, Borrow, Call, Function, Get, If, Let, ListExpression,
+    Assign, Binary, Borrow, Call, Export, Function, Get, If, Let, ListExpression,
     Literal, MapExpression, Program, Return, Say, Unary, Variable, While,
 )
 
@@ -67,10 +67,12 @@ class _Scope:
 
 
 class SemanticAnalyzer:
-    def __init__(self, filename="<memory>", imported_symbols=None):
+    def __init__(self, filename="<memory>", imported_symbols=None, imported_namespaces=None):
         self.filename = filename
         self.diagnostics = []
         self.scope = _Scope()
+        self.imported_namespaces = imported_namespaces or {}
+        self.namespaces = {}
         for name in BUILTINS:
             self.scope.names[name] = (0, 0)
         for name, arity in (imported_symbols or {}).items():
@@ -78,6 +80,10 @@ class SemanticAnalyzer:
                 self.scope.names[name] = (-1, -1)
                 if isinstance(arity, int):
                     self.scope.functions[name] = arity
+        for alias in self.imported_namespaces:
+            if alias not in BUILTINS:
+                self.scope.names[alias] = (-1, -1)
+                self.namespaces[alias] = self.imported_namespaces[alias]
 
     def analyze(self, program):
         self._statements(program.statements)
@@ -137,6 +143,16 @@ class SemanticAnalyzer:
                 self._expression(node.value)
             elif isinstance(node, Borrow):
                 self._expression(node.package)
+                if node.alias:
+                    if node.alias in self.scope.names and node.alias not in BUILTINS:
+                        self._report("1001", f"'{node.alias}' is already declared in this scope", node)
+                    elif node.alias in BUILTINS:
+                        self._report("1002", f"'{node.alias}' shadows a built-in name", node)
+                    else:
+                        self.scope.names[node.alias] = (getattr(node, "line", 1), getattr(node, "column", 1))
+                        self.namespaces[node.alias] = self.imported_namespaces.get(node.alias, {})
+            elif isinstance(node, Export):
+                self._statements([node.declaration])
             else:
                 self._expression(node)
 
@@ -174,6 +190,14 @@ class SemanticAnalyzer:
                         f"'{node.callee.name}' expects {expected} argument(s), got {len(node.arguments)}",
                         node,
                     )
+            elif isinstance(node.callee, Get) and isinstance(node.callee.target, Variable) and isinstance(node.callee.key, Literal):
+                namespace = self.namespaces.get(node.callee.target.name)
+                if namespace is not None:
+                    member = namespace.get(node.callee.key.value)
+                    if node.callee.key.value not in namespace:
+                        self._report("1008", f"module '{node.callee.target.name}' does not export '{node.callee.key.value}'", node)
+                    elif isinstance(member, int) and member != len(node.arguments):
+                        self._report("1007", f"'{node.callee.target.name}.{node.callee.key.value}' expects {member} argument(s), got {len(node.arguments)}", node)
         elif isinstance(node, Binary):
             self._expression(node.left)
             self._expression(node.right)
@@ -188,10 +212,17 @@ class SemanticAnalyzer:
         elif isinstance(node, Get):
             self._expression(node.target)
             self._expression(node.key)
+            if isinstance(node.target, Variable) and isinstance(node.key, Literal):
+                namespace = self.namespaces.get(node.target.name)
+                if namespace is not None and node.key.value not in namespace:
+                    self._report("1008", f"module '{node.target.name}' does not export '{node.key.value}'", node)
         elif isinstance(node, Literal):
             return
 
 
-def analyze(program, filename="<memory>", imported_symbols=None):
-    """Analyze a program, optionally seeding names exported by borrowed modules."""
-    return SemanticAnalyzer(filename, imported_symbols=imported_symbols).analyze(program)
+def analyze(program, filename="<memory>", imported_symbols=None, imported_namespaces=None):
+    """Analyze a program with symbols and namespace exports from borrowed modules."""
+    return SemanticAnalyzer(
+        filename, imported_symbols=imported_symbols,
+        imported_namespaces=imported_namespaces,
+    ).analyze(program)
