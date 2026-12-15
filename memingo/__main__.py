@@ -192,12 +192,15 @@ def _borrowed_semantic_symbols(program, project_root):
             module = parse(entry_path.read_text(encoding="utf-8"))
         except (OSError, UnicodeError, LexerError, ParseError):
             continue
-        for statement in module.statements:
+        explicit = [item.declaration for item in module.statements if isinstance(item, Export)]
+        declarations = explicit if explicit else module.statements
+        for statement in declarations:
             if isinstance(statement, Let):
                 symbols.setdefault(statement.name, None)
             elif isinstance(statement, Function):
                 symbols.setdefault(statement.name, len(statement.params))
-            elif isinstance(statement, Borrow) and statement.alias is None and isinstance(statement.package, Literal) and isinstance(statement.package.value, str):
+        for statement in module.statements:
+            if isinstance(statement, Borrow) and statement.alias is None and isinstance(statement.package, Literal) and isinstance(statement.package.value, str):
                 pending.append(statement.package.value)
     return symbols
 
