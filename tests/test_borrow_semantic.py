@@ -3,7 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from memingo.__main__ import _borrowed_semantic_symbols
+from memingo.__main__ import _borrowed_semantic_namespaces, _borrowed_semantic_symbols
+from memingo.interpreter import RuntimeErrorMemingo, execute
 from memingo.parser import parse
 from memingo.semantic import analyze
 
@@ -49,6 +50,68 @@ class BorrowedModuleSemanticTests(unittest.TestCase):
             symbols = _borrowed_semantic_symbols(program, root)
             self.assertIn("wave", symbols)
             self.assertEqual(analyze(program, imported_symbols=symbols), [])
+
+    def test_namespace_import_executes_without_global_name_pollution(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            package = root / ".memingo" / "packages" / "mathkit"
+            package.mkdir(parents=True)
+            (package / "main.mgo").write_text(
+                "vibe secret = 7\\nritual add(a, b) { drop a + b }\\n",
+                encoding="utf-8",
+            )
+            (root / "memingo.lock.json").write_text(
+                json.dumps({"dependencies": {"mathkit": {"entry": "main.mgo"}}}),
+                encoding="utf-8",
+            )
+            output = execute(
+                'borrow "mathkit" as mathkit\\nspill mathkit.add(2, 3)\\nspill mathkit.secret',
+                project_directory=root,
+            )
+            self.assertEqual(output, ["5", "7"])
+
+    def test_explicit_exports_hide_private_module_names(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            package = root / ".memingo" / "packages" / "mathkit"
+            package.mkdir(parents=True)
+            (package / "main.mgo").write_text(
+                "vibe secret = 7\\nexport ritual add(a, b) { drop a + b }\\n",
+                encoding="utf-8",
+            )
+            (root / "memingo.lock.json").write_text(
+                json.dumps({"dependencies": {"mathkit": {"entry": "main.mgo"}}}),
+                encoding="utf-8",
+            )
+            output = execute(
+                'borrow "mathkit" as mathkit\\nspill mathkit.add(2, 3)',
+                project_directory=root,
+            )
+            self.assertEqual(output, ["5"])
+            with self.assertRaises(RuntimeErrorMemingo):
+                execute(
+                    'borrow "mathkit" as mathkit\\nspill mathkit.secret',
+                    project_directory=root,
+                )
+
+    def test_namespace_semantics_validate_exports_and_arity(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            package = root / ".memingo" / "packages" / "mathkit"
+            package.mkdir(parents=True)
+            (package / "main.mgo").write_text(
+                "vibe secret = 7\\nexport ritual add(a, b) { drop a + b }\\n",
+                encoding="utf-8",
+            )
+            (root / "memingo.lock.json").write_text(
+                json.dumps({"dependencies": {"mathkit": {"entry": "main.mgo"}}}),
+                encoding="utf-8",
+            )
+            program = parse('borrow "mathkit" as mathkit\\nmathkit.add(1)\\nspill mathkit.secret')
+            namespaces = _borrowed_semantic_namespaces(program, root)
+            diagnostics = analyze(program, imported_namespaces=namespaces)
+            self.assertEqual(sum(item.code == "1007" for item in diagnostics), 1)
+            self.assertEqual(sum(item.code == "1008" for item in diagnostics), 1)
 
     def test_project_check_uses_borrowed_exports_and_skips_package_cache(self):
         from memingo.__main__ import check_sources
