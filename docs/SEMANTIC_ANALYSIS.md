@@ -68,6 +68,6 @@ export ritual answer() { drop helper() }
 
 When a package contains at least one explicit export, only its exported top-level declarations are visible to importing programs. Unmarked declarations remain private but can still be used internally by exported rituals. Packages without `export` keep the legacy behavior and expose their top-level declarations.
 
-Namespace aliases are checked for exported member names and known ritual arity. Existing unaliased imports retain their compatibility behavior.
+Namespace aliases are checked for exported member names and known ritual arity. Existing unaliased imports retain their compatibility behavior. Imported modules execute in their own module environment with built-ins available, not caller-local variables. The loader rejects circular imports and package-directory or entry-point paths that resolve outside the installed package store.
 
 The interpreter remains the source of truth for execution. The semantic checker does not execute code or change runtime behavior.
