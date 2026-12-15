@@ -113,6 +113,7 @@ class Parser:
     def __init__(self, tokens):
         self.tokens = tokens
         self.index = 0
+        self.block_depth = 0
 
     def parse(self):
         statements = []
@@ -151,6 +152,8 @@ class Parser:
                 alias = self._consume("IDENTIFIER", "Expected module alias after 'as'").value
             return Borrow(package, alias)
         if self._match("EXPORT"):
+            if self.block_depth:
+                raise ParseError("'export' declarations must be at module top level")
             declaration = self._statement_impl()
             if not isinstance(declaration, (Let, Function)):
                 raise ParseError("'export' must precede a top-level 'vibe' or 'ritual' declaration")
@@ -202,12 +205,16 @@ class Parser:
     def _block(self):
         self._consume("LBRACE", "Expected '{' to start a block")
         statements = []
-        self._skip_separators()
-        while not self._check("RBRACE") and not self._check("EOF"):
-            statements.append(self._statement())
+        self.block_depth += 1
+        try:
             self._skip_separators()
-        self._consume("RBRACE", "Expected '}' after block")
-        return statements
+            while not self._check("RBRACE") and not self._check("EOF"):
+                statements.append(self._statement())
+                self._skip_separators()
+            self._consume("RBRACE", "Expected '}' after block")
+            return statements
+        finally:
+            self.block_depth -= 1
 
     def _expression(self):
         token = self._peek()
