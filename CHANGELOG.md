@@ -10,6 +10,8 @@ All notable changes to Memingo are documented here.
 - `memingo check --syntax-only` preserves parser-only validation for workflows that intentionally defer semantic checks.
 - Stable diagnostic identifiers (`MGO1001`–`MGO1007`) with source line and column fields.
 - Expression nodes now retain their starting source location for more precise diagnostics.
+- `memingo check` resolves installed `borrow` package exports, including transitive module borrows, and validates imported ritual arity.
+- Regression coverage for direct and transitive borrowed-module symbol resolution.
 - Regression tests for valid programs, unresolved names, duplicate declarations, scope, assignments, return placement, and ritual arity.
 
 ### Changed
@@ -18,7 +20,7 @@ All notable changes to Memingo are documented here.
 
 ### Compatibility
 - Existing dynamic execution behavior is unchanged. Semantic analysis runs when using `memingo check`, not when executing a program.
-- The semantic checker is conservative and does not yet resolve names exported by borrowed packages.
+- The semantic checker resolves installed package exports declared through `borrow`; missing packages and dynamic module behavior remain runtime-validated.
 
 ### Validation
 - CI is responsible for confirming the full cross-platform test suite before this version is tagged or published.
