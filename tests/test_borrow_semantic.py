@@ -103,6 +103,26 @@ class BorrowedModuleSemanticTests(unittest.TestCase):
                     project_directory=root,
                 )
 
+    def test_exported_values_are_visible_but_unmarked_values_stay_private(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            package = root / ".memingo" / "packages" / "constants"
+            package.mkdir(parents=True)
+            (package / "main.mgo").write_text(
+                "export vibe answer = 42\nvibe secret = 99\n",
+                encoding="utf-8",
+            )
+            (root / "memingo.lock.json").write_text(
+                json.dumps({"dependencies": {"constants": {"entry": "main.mgo"}}}),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                execute('borrow "constants"\nspill answer', project_directory=root),
+                ["42"],
+            )
+            with self.assertRaises(RuntimeErrorMemingo):
+                execute('borrow "constants"\nspill secret', project_directory=root)
+
     def test_nested_namespaces_resolve_transitive_package_exports(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
