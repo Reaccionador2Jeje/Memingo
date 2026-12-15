@@ -94,6 +94,33 @@ class BorrowedModuleSemanticTests(unittest.TestCase):
                     project_directory=root,
                 )
 
+    def test_nested_namespaces_resolve_transitive_package_exports(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            packages = root / ".memingo" / "packages"
+            app = packages / "mathkit"
+            dependency = packages / "arith"
+            app.mkdir(parents=True)
+            dependency.mkdir(parents=True)
+            (app / "main.mgo").write_text('borrow "arith" as arith\n', encoding="utf-8")
+            (dependency / "main.mgo").write_text(
+                "ritual add(a, b) { drop a + b }\n",
+                encoding="utf-8",
+            )
+            (root / "memingo.lock.json").write_text(
+                json.dumps({"dependencies": {
+                    "mathkit": {"entry": "main.mgo"},
+                    "arith": {"entry": "main.mgo"},
+                }}),
+                encoding="utf-8",
+            )
+            source = 'borrow "mathkit" as mathkit\nspill mathkit.arith.add(1, 2)'
+            self.assertEqual(execute(source, project_directory=root), ["3"])
+            program = parse(source.replace("add(1, 2)", "add(1)"))
+            namespaces = _borrowed_semantic_namespaces(program, root)
+            diagnostics = analyze(program, imported_namespaces=namespaces)
+            self.assertEqual(sum(item.code == "1007" for item in diagnostics), 1)
+
     def test_module_cannot_read_callers_local_variables(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
