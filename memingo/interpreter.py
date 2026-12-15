@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .server import MAX_UPLOAD_FILE_SIZE, MemingoApp, Response, serve_app
 from .parser import (
-    Assign, Binary, Borrow, Call, Function, Get, If, Let, ListExpression,
+    Assign, Binary, Borrow, Call, Export, Function, Get, If, Let, ListExpression,
     Literal, MapExpression, Program, Return, Say, Unary, Variable, While, parse,
 )
 from . import ai as memingo_ai
@@ -210,6 +210,10 @@ class Interpreter:
                 "type": type(node).__name__,
                 "variables": self._debug_variables(),
             })
+        if isinstance(node, Export):
+            if not isinstance(node.declaration, (Let, Function)):
+                raise RuntimeErrorMemingo("export must wrap a top-level vibe or ritual declaration")
+            return self.execute(node.declaration)
         if isinstance(node, Let):
             value = self.evaluate(node.value)
             self.environment.define(node.name, value)
@@ -252,11 +256,15 @@ class Interpreter:
             entry_path = (package_dir / entry).resolve()
             if entry_path != package_root and package_root not in entry_path.parents:
                 raise RuntimeErrorMemingo(f"Borrowed package '{package_name}' has an unsafe entry point")
-            if not entry_path.exists():
+            if not entry_path.is_file():
                 raise RuntimeErrorMemingo(f"Borrowed package '{package_name}' is not installed")
+            if node.alias is not None:
+                if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", node.alias):
+                    raise RuntimeErrorMemingo(f"Invalid module alias '{node.alias}'")
+                if node.alias in self.environment.values:
+                    raise RuntimeErrorMemingo(f"Module alias '{node.alias}' is already declared")
             module_environment = Environment(self.environment)
             previous = self.environment
-            self.environment = module_environment
             try:
                 try:
                     module_source = entry_path.read_text(encoding="utf-8")
@@ -265,11 +273,27 @@ class Interpreter:
                         f"Borrowed package '{package_name}' is not valid UTF-8"
                     ) from error
                 module_program = parse(module_source)
+                explicit_exports = {
+                    statement.declaration.name
+                    for statement in module_program.statements
+                    if isinstance(statement, Export)
+                }
                 self.execute_block(module_program.statements, module_environment)
             finally:
                 self.environment = previous
-            for name, value in module_environment.values.items():
-                self.environment.define(name, value)
+            if explicit_exports:
+                exported_values = {
+                    name: module_environment.values[name]
+                    for name in explicit_exports
+                    if name in module_environment.values
+                }
+            else:
+                exported_values = dict(module_environment.values)
+            if node.alias is not None:
+                self.environment.define(node.alias, exported_values)
+            else:
+                for name, value in exported_values.items():
+                    self.environment.define(name, value)
             return None
         if isinstance(node, Function):
             function = MemingoFunction(node, self.environment)
