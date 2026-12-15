@@ -39,6 +39,6 @@ A diagnostic includes severity, message, line, column, and code.
 
 ## Deliberate limitations
 
-This is the first semantic-analysis iteration, not a static type system. It does not infer value types, prove all control-flow paths, or resolve symbols exported by `borrow` packages. Known ritual arity is checked; built-in call signatures and dynamically selected callables remain runtime-validated.
+This is a semantic-analysis pass, not a static type system. It does not infer value types, prove all control-flow paths, or resolve dynamic callables. For installed packages declared through `borrow`, `memingo check` reads top-level exported `vibe` values and `ritual` declarations from package entry files, including transitive borrows. Imported ritual arity is checked. Built-in call signatures and dynamically selected callables remain runtime-validated. Missing or unreadable package contents are left to the runtime package checks.
 
 The interpreter remains the source of truth for execution. The semantic checker does not execute code or change runtime behavior.
