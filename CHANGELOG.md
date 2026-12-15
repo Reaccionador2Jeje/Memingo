@@ -16,6 +16,9 @@ All notable changes to Memingo are documented here.
 - Explicit `export vibe` and `export ritual` declarations to define a package's public API.
 - Namespace member validation and imported ritual arity diagnostics (`MGO1008` for private or missing exports).
 - Runtime tests for namespace isolation and private module declarations.
+- Imported modules now run without access to caller-local variables.
+- Circular imports and package-store symlink escapes are rejected.
+- `export` declarations are restricted to module top level.
 - Regression tests for valid programs, unresolved names, duplicate declarations, scope, assignments, return placement, and ritual arity.
 
 ### Changed
