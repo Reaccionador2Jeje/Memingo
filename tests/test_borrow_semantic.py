@@ -50,6 +50,31 @@ class BorrowedModuleSemanticTests(unittest.TestCase):
             self.assertIn("wave", symbols)
             self.assertEqual(analyze(program, imported_symbols=symbols), [])
 
+    def test_project_check_uses_borrowed_exports_and_skips_package_cache(self):
+        from memingo.__main__ import check_sources
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            package = root / ".memingo" / "packages" / "hello"
+            package.mkdir(parents=True)
+            (package / "main.mgo").write_text(
+                'ritual greet(name) { spill "hello " + name }\\n',
+                encoding="utf-8",
+            )
+            (root / "memingo.toml").write_text(
+                '[package]\\nname = "app"\\nversion = "0.1.0"\\nentry = "main.mgo"\\n',
+                encoding="utf-8",
+            )
+            (root / "memingo.lock.json").write_text(
+                json.dumps({"dependencies": {"hello": {"entry": "main.mgo"}}}),
+                encoding="utf-8",
+            )
+            (root / "main.mgo").write_text(
+                'borrow "hello"\\ngreet("Memingo")\\n',
+                encoding="utf-8",
+            )
+            self.assertEqual(check_sources([str(root)]), 0)
+
 
 if __name__ == "__main__":
     unittest.main()
