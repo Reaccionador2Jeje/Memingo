@@ -194,7 +194,12 @@ class Parser:
         return statements
 
     def _expression(self):
-        return self._or()
+        token = self._peek()
+        expression = self._or()
+        if hasattr(expression, "__dict__"):
+            expression.line = token.line
+            expression.column = token.column
+        return expression
 
     def _or(self):
         expr = self._and()
