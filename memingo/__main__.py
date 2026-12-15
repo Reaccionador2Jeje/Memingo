@@ -17,7 +17,7 @@ from .formatter import format_source
 from .mgoa import PackageError, add_package, install_project, remove_package
 from .lexer import LexerError
 from .packages import ensure_project, init_project, read_manifest, resolve_entry
-from .parser import ParseError, parse
+from .parser import Borrow, Function, Let, Literal, ParseError, parse
 from .server import MemingoApp, serve, serve_app
 from .cli import (
     banner, heading, key_value, success, info, error, warning, table, panel,
@@ -149,6 +149,58 @@ def project_stats(directory=".") -> int:
         return 1
 
 
+def _borrowed_semantic_symbols(program, project_root):
+    """Collect top-level names exported by installed packages used by a program."""
+    project_root = Path(project_root).resolve()
+    lock_path = project_root / "memingo.lock.json"
+    lock = {}
+    if lock_path.is_file():
+        try:
+            lock = json.loads(lock_path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError, UnicodeError):
+            lock = {}
+    dependencies = lock.get("dependencies", {}) if isinstance(lock, dict) else {}
+    if not isinstance(dependencies, dict):
+        dependencies = {}
+
+    symbols = {}
+    visited = set()
+    pending = [
+        node.package.value
+        for node in program.statements
+        if isinstance(node, Borrow) and isinstance(node.package, Literal)
+        and isinstance(node.package.value, str)
+    ]
+    while pending:
+        package_name = pending.pop()
+        if package_name in visited or not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*$", package_name):
+            continue
+        visited.add(package_name)
+        package_dir = project_root / ".memingo" / "packages" / package_name
+        record = dependencies.get(package_name, {})
+        entry = record.get("entry", "main.mgo") if isinstance(record, dict) else "main.mgo"
+        if not isinstance(entry, str) or not entry:
+            continue
+        package_root = package_dir.resolve()
+        entry_path = (package_dir / entry).resolve()
+        if entry_path != package_root and package_root not in entry_path.parents:
+            continue
+        if not entry_path.is_file():
+            continue
+        try:
+            module = parse(entry_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, LexerError, ParseError):
+            continue
+        for statement in module.statements:
+            if isinstance(statement, Let):
+                symbols.setdefault(statement.name, None)
+            elif isinstance(statement, Function):
+                symbols.setdefault(statement.name, len(statement.params))
+            elif isinstance(statement, Borrow) and isinstance(statement.package, Literal) and isinstance(statement.package.value, str):
+                pending.append(statement.package.value)
+    return symbols
+
+
 def check_sources(paths, syntax_only=False) -> int:
     files = []
     for input_path in paths:
@@ -168,7 +220,15 @@ def check_sources(paths, syntax_only=False) -> int:
         try:
             program = parse(source_file.read_text(encoding="utf-8"))
             if not syntax_only:
-                diagnostics = analyze_semantics(program, str(source_file))
+                project_root = source_file.parent
+                for parent in (source_file.parent, *source_file.parents):
+                    if (parent / "memingo.toml").is_file():
+                        project_root = parent
+                        break
+                imported_symbols = _borrowed_semantic_symbols(program, project_root)
+                diagnostics = analyze_semantics(
+                    program, str(source_file), imported_symbols=imported_symbols
+                )
                 for diagnostic in diagnostics:
                     print(f"{source_file}:{diagnostic}", file=sys.stderr)
                 if diagnostics:
