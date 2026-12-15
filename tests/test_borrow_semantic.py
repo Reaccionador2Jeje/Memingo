@@ -58,11 +58,11 @@ class BorrowedModuleSemanticTests(unittest.TestCase):
             package = root / ".memingo" / "packages" / "hello"
             package.mkdir(parents=True)
             (package / "main.mgo").write_text(
-                'ritual greet(name) { spill "hello " + name }\\n',
+                'ritual greet(name) { spill "hello " + name }\n',
                 encoding="utf-8",
             )
             (root / "memingo.toml").write_text(
-                '[package]\\nname = "app"\\nversion = "0.1.0"\\nentry = "main.mgo"\\n',
+                '[package]\nname = "app"\nversion = "0.1.0"\nentry = "main.mgo"\n',
                 encoding="utf-8",
             )
             (root / "memingo.lock.json").write_text(
@@ -70,7 +70,7 @@ class BorrowedModuleSemanticTests(unittest.TestCase):
                 encoding="utf-8",
             )
             (root / "main.mgo").write_text(
-                'borrow "hello"\\ngreet("Memingo")\\n',
+                'borrow "hello"\ngreet("Memingo")\n',
                 encoding="utf-8",
             )
             self.assertEqual(check_sources([str(root)]), 0)
