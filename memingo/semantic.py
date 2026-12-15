@@ -67,12 +67,17 @@ class _Scope:
 
 
 class SemanticAnalyzer:
-    def __init__(self, filename="<memory>"):
+    def __init__(self, filename="<memory>", imported_symbols=None):
         self.filename = filename
         self.diagnostics = []
         self.scope = _Scope()
         for name in BUILTINS:
             self.scope.names[name] = (0, 0)
+        for name, arity in (imported_symbols or {}).items():
+            if name not in BUILTINS:
+                self.scope.names[name] = (-1, -1)
+                if isinstance(arity, int):
+                    self.scope.functions[name] = arity
 
     def analyze(self, program):
         self._statements(program.statements)
@@ -187,5 +192,6 @@ class SemanticAnalyzer:
             return
 
 
-def analyze(program, filename="<memory>"):
-    return SemanticAnalyzer(filename).analyze(program)
+def analyze(program, filename="<memory>", imported_symbols=None):
+    """Analyze a program, optionally seeding names exported by borrowed modules."""
+    return SemanticAnalyzer(filename, imported_symbols=imported_symbols).analyze(program)
