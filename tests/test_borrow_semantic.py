@@ -5,7 +5,7 @@ from pathlib import Path
 
 from memingo.__main__ import _borrowed_semantic_namespaces, _borrowed_semantic_symbols
 from memingo.interpreter import RuntimeErrorMemingo, execute
-from memingo.parser import parse
+from memingo.parser import ParseError, parse
 from memingo.semantic import analyze
 
 
@@ -51,6 +51,10 @@ class BorrowedModuleSemanticTests(unittest.TestCase):
             self.assertIn("wave", symbols)
             self.assertEqual(analyze(program, imported_symbols=symbols), [])
 
+    def test_export_is_rejected_inside_a_block(self):
+        with self.assertRaises(ParseError):
+            parse("when based { export vibe hidden = 1 }")
+
     def test_namespace_import_executes_without_global_name_pollution(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -69,6 +73,11 @@ class BorrowedModuleSemanticTests(unittest.TestCase):
                 project_directory=root,
             )
             self.assertEqual(output, ["5", "7"])
+            with self.assertRaises(RuntimeErrorMemingo):
+                execute(
+                    'borrow "mathkit" as mathkit\nspill add(2, 3)',
+                    project_directory=root,
+                )
 
     def test_explicit_exports_hide_private_module_names(self):
         with tempfile.TemporaryDirectory() as temporary:
