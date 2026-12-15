@@ -26,6 +26,7 @@ Diagnostics use stable identifiers:
 | MGO1005 | `drop` outside a ritual |
 | MGO1006 | Unresolved name |
 | MGO1007 | Incorrect argument count for a known ritual |
+| MGO1008 | Access to a name that a module does not export |
 
 A diagnostic includes severity, message, line, column, and code.
 
@@ -40,5 +41,33 @@ A diagnostic includes severity, message, line, column, and code.
 ## Deliberate limitations
 
 This is a semantic-analysis pass, not a static type system. It does not infer value types, prove all control-flow paths, or resolve dynamic callables. For installed packages declared through `borrow`, `memingo check` reads top-level exported `vibe` values and `ritual` declarations from package entry files, including transitive borrows. Imported ritual arity is checked. Built-in call signatures and dynamically selected callables remain runtime-validated. Missing or unreadable package contents are left to the runtime package checks.
+
+## Modules
+
+A dependency can be imported into the current scope for backward compatibility:
+
+```mgo
+borrow "mathkit"
+spill add(2, 3)
+```
+
+Use an alias to keep its names inside a namespace:
+
+```mgo
+borrow "mathkit" as math
+spill math.add(2, 3)
+```
+
+Packages can expose a deliberate public API with `export`:
+
+```mgo
+vibe internal_value = 42
+ritual helper() { drop internal_value }
+export ritual answer() { drop helper() }
+```
+
+When a package contains at least one explicit export, only its exported top-level declarations are visible to importing programs. Unmarked declarations remain private but can still be used internally by exported rituals. Packages without `export` keep the legacy behavior and expose their top-level declarations.
+
+Namespace aliases are checked for exported member names and known ritual arity. Existing unaliased imports retain their compatibility behavior.
 
 The interpreter remains the source of truth for execution. The semantic checker does not execute code or change runtime behavior.
