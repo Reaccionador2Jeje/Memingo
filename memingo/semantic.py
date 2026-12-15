@@ -80,10 +80,6 @@ class SemanticAnalyzer:
                 self.scope.names[name] = (-1, -1)
                 if isinstance(arity, int):
                     self.scope.functions[name] = arity
-        for alias in self.imported_namespaces:
-            if alias not in BUILTINS:
-                self.scope.names[alias] = (-1, -1)
-                self.namespaces[alias] = self.imported_namespaces[alias]
 
     def analyze(self, program):
         self._statements(program.statements)
