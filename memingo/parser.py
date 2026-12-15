@@ -10,6 +10,12 @@ class Program:
 @dataclass
 class Borrow:
     package: object
+    alias: str = None
+
+
+@dataclass
+class Export:
+    declaration: object
 
 
 @dataclass
@@ -138,7 +144,17 @@ class Parser:
         if self._match("SPILL"):
             return Say(self._expression())
         if self._match("BORROW"):
-            return Borrow(self._expression())
+            package = self._expression()
+            alias = None
+            if self._check("IDENTIFIER") and self._peek().value == "as":
+                self._advance()
+                alias = self._consume("IDENTIFIER", "Expected module alias after 'as'").value
+            return Borrow(package, alias)
+        if self._match("EXPORT"):
+            declaration = self._statement_impl()
+            if not isinstance(declaration, (Let, Function)):
+                raise ParseError("'export' must precede a top-level 'vibe' or 'ritual' declaration")
+            return Export(declaration)
         if self._check("IDENTIFIER"):
             name = self._advance().value
             if self._match("EQUAL"):
