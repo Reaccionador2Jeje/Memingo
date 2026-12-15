@@ -644,7 +644,7 @@ def _main(argv=None) -> int:
     eval_parser.add_argument("--project", default=".", help="Project directory used for borrow and .env")
 
     check_parser = subparsers.add_parser("check", help="Parse Memingo files without running them")
-    check_parser.add_argument("paths", nargs="*", default=["."], help="Files or directories to check")\n    check_parser.add_argument("--syntax-only", action="store_true", help="Only parse syntax; skip semantic analysis")
+    check_parser.add_argument("paths", nargs="*", default=["."], help="Files or directories to check")\n    check_parser.add_argument("--syntax-only", action="store_true", help="Only parse syntax; skip semantic analysis")\n    check_parser.add_argument("--syntax-only", action="store_true", help="Only parse syntax; skip semantic analysis")
 
     stats_parser = subparsers.add_parser("stats", help="Summarize Memingo source files in a project")
     stats_parser.add_argument("directory", nargs="?", default=".")
