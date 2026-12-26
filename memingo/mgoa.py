@@ -430,6 +430,9 @@ def install_package(project_directory=".", spec="", registry_url=None, expected_
         raise PackageError(f"Manifest is missing a [package] section: {manifest_path}")
     name = _validate_package_name(package.get("name"))
     version = _validate_version(package.get("version"))
+    expected_version = (resolved.release or {}).get("_resolved_version")
+    if expected_version and version != expected_version:
+        raise PackageError("Package archive version does not match registry")
     entry = package.get("entry", "main.mgo")
     if not isinstance(entry, str) or not entry:
         raise PackageError("Package manifest requires a non-empty entry file")
@@ -541,6 +544,11 @@ def install_project(project_directory=".", registry_url=None, frozen=True):
     lock = _read_lock(project / LOCKFILE)
     locked = lock.get("dependencies", {})
     installed = []
+    if dependencies and not any(isinstance(locked.get(n), dict) and (locked[n].get("path") or locked[n].get("url")) or isinstance(v,str) and _is_url(v) for n,v in dependencies.items()):
+        if not frozen or not all(isinstance(locked.get(n),dict) and locked[n].get("sha256") for n in dependencies):
+            return install_registry_graph(project, dependencies, registry_url)
+        if lock.get("graph_version") == 1:
+            dependencies = {n:r["version"] for n,r in locked.items()}
     for name, version in dependencies.items():
         _validate_package_name(name)
         if version not in (None, "", "*") and not isinstance(version, str):
@@ -560,7 +568,7 @@ def install_project(project_directory=".", registry_url=None, frozen=True):
         elif isinstance(version, str) and _is_url(version):
             spec = version
         else:
-            spec = name if version in (None, "", "*") else f"{name}@{version}"
+            spec = name if version in (None, "", "*") else f"{name}@{record.get('version', version) if frozen and record.get('sha256') else version}"
         installed.append(
             install_package(project, spec, package_registry, expected_sha256=expected)
         )
@@ -1178,3 +1186,34 @@ def publish_to_mirror(
         "repository": repository,
         "branch": branch,
     }
+
+def install_registry_graph(project, requirements, registry_url=None):
+    """Resolve registry metadata before installing exact package releases."""
+    from .resolver import resolve, version
+    packages, _ = _registry_packages(_load_registry(registry_url))
+    catalog = {}
+    for name, record in packages.items():
+        releases = {}
+        for tag, metadata in record.get("versions", {}).items():
+            try:
+                version(tag)
+            except ValueError:
+                continue
+            if isinstance(metadata, dict):
+                releases[tag] = metadata
+        catalog[name] = releases
+    try:
+        graph = resolve({n:v or "*" for n,v in requirements.items()}, catalog)
+    except (ValueError, TypeError) as exc:
+        raise PackageError(str(exc)) from exc
+    installed = []
+    for name, record in graph.items():
+        installed.append(install_package(project, name+"@"+record["version"], registry_url))
+    lock_path = Path(project) / LOCKFILE
+    lock = _read_lock(lock_path)
+    lock["graph_version"] = 1
+    lock["requirements"] = dict(requirements)
+    for name, record in graph.items():
+        lock["dependencies"][name]["requires"] = record.get("dependencies", {})
+    _write_lock(lock_path, lock)
+    return installed
