@@ -27,7 +27,7 @@ BUILTINS = {
     "response_status", "response_body", "request_json", "request_form",
     "request_files", "save_upload", "response_json", "response_text",
     "response_html", "response_redirect", "response_error", "api_listen",
-    "ai", "sqlite", "crypto", "csv", "compression", "dates", "encoding",
+    "ai", "tasks", "sqlite", "crypto", "csv", "compression", "dates", "encoding",
 }
 
 
