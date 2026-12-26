@@ -47,7 +47,10 @@ class Compiler:
     def statement(self, n):
         if isinstance(n, p.Export): self.statement(n.declaration)
         elif isinstance(n, (p.Let, p.Assign)):
-            self.expression(n.value); self.emit("DEFINE" if isinstance(n,p.Let) else "STORE", n.name)
+            self.expression(n.value)
+            if isinstance(n,p.Let) and n.annotation:
+                self.emit("DEFINE_TYPED", [n.name,n.annotation])
+            else: self.emit("DEFINE" if isinstance(n,p.Let) else "STORE", n.name)
         elif isinstance(n, p.Say):
             self.expression(n.value); self.emit("PRINT")
         elif isinstance(n, p.Return):
@@ -121,6 +124,7 @@ class VM:
             if op == "CONST": stack.append(arg)
             elif op == "LOAD": stack.append(env.get(arg))
             elif op == "DEFINE": env.define(arg, stack.pop())
+            elif op == "DEFINE_TYPED": env.define(arg[0], stack.pop(), arg[1])
             elif op == "STORE": env.assign(arg, stack.pop())
             elif op == "POP": stack.pop()
             elif op == "PRINT": host.output.append(host._display(stack.pop()))
@@ -168,7 +172,7 @@ class VM:
                 else: raise RuntimeErrorMemingo("Attempted to call a non-function value")
             elif op == "THROW": raise ThrownError(stack.pop())
             elif op in ("IMPORT", "TRY"):
-                previous = host.environment
+                previous = getattr(host, "environment", host.global_environment)
                 try:
                     host.environment = env
                     host.execute(arg)
