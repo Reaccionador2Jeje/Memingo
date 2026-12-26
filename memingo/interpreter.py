@@ -88,12 +88,12 @@ class MemingoFunction:
             )
         environment = Environment(self.closure)
         for name, value in zip(self.declaration.params, arguments):
-            environment.define(name, value)
+            environment.define(name, value, (self.declaration.param_types or {}).get(name))
         try:
             interpreter.execute_block(self.declaration.body, environment)
         except ReturnSignal as signal:
-            return signal.value
-        return None
+            return check_type(self.declaration.name, signal.value, self.declaration.return_type)
+        return check_type(self.declaration.name, None, self.declaration.return_type)
 
 
 class MemingoClass:
