@@ -1217,3 +1217,49 @@ def install_registry_graph(project, requirements, registry_url=None):
         lock["dependencies"][name]["requires"] = record.get("dependencies", {})
     _write_lock(lock_path, lock)
     return installed
+
+def audit_project(project_directory="."):
+    """Check installed package integrity against the lockfile, without executing code."""
+    project = Path(project_directory).resolve()
+    records = _read_lock(project / LOCKFILE)["dependencies"]
+    results = []
+    for name, record in sorted(records.items()):
+        _validate_package_name(name)
+        location = project / ".memingo" / "packages" / name
+        expected = record.get("sha256") if isinstance(record, dict) else None
+        status = "missing" if not location.is_dir() else (
+            "unverified" if not expected else
+            "ok" if _package_digest(location) == expected else "modified")
+        results.append({"name":name,"status":status})
+    return results
+
+def restore_offline(project_directory="."):
+    """Restore exact locked packages from verified local cache."""
+    project = Path(project_directory).resolve()
+    records = _read_lock(project / LOCKFILE)["dependencies"]
+    sources = {}
+    for name, record in records.items():
+        _validate_package_name(name)
+        version = _validate_version(record.get("version"))
+        source = cache_root() / name / version
+        if not source.is_dir() or not record.get("sha256") or _package_digest(source) != record["sha256"]:
+            raise PackageError(f"Missing or corrupt cached package: {name}@{version}")
+        sources[name] = source
+    root = project / ".memingo"
+    root.mkdir(parents=True, exist_ok=True)
+    destination = root / "packages"
+    with tempfile.TemporaryDirectory(prefix="restore-", dir=root) as temporary:
+        stage = Path(temporary) / "packages"
+        stage.mkdir()
+        for name, source in sources.items():
+            _copy_package(source, stage / name)
+        backup = Path(temporary) / "previous"
+        if destination.exists():
+            destination.rename(backup)
+        try:
+            stage.rename(destination)
+        except BaseException:
+            if backup.exists():
+                backup.rename(destination)
+            raise
+    return sorted(sources)
