@@ -268,7 +268,7 @@ class Interpreter:
         self.global_environment.define("response_error", self._response_error)
         self.global_environment.define("api_listen", self._api_listen)
         from .stdlib import namespaces
-        for name, value in namespaces().items():
+        for name, value in namespaces(self.project_directory).items():
             self.global_environment.define(name, value)
         self.builtin_environment = self.global_environment
         self.global_environment = Environment(self.builtin_environment)
