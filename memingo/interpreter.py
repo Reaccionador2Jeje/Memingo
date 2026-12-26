@@ -74,6 +74,38 @@ class MemingoFunction:
         return None
 
 
+class MemingoClass:
+    def __init__(self, node, closure, parent, interpreter):
+        self.node, self.closure, self.parent, self.interpreter = node, closure, parent, interpreter
+
+    def populate(self, instance):
+        if self.parent is not None:
+            self.parent.populate(instance)
+        env = Environment(self.closure)
+        env.define("self", instance)
+        previous = self.interpreter.environment
+        self.interpreter.environment = env
+        try:
+            for member in self.node.members:
+                if isinstance(member, Function):
+                    instance[member.name] = MemingoFunction(member, env)
+            for member in self.node.members:
+                if isinstance(member, Let):
+                    instance[member.name] = self.interpreter.evaluate(member.value)
+        finally:
+            self.interpreter.environment = previous
+
+    def __call__(self, *args):
+        instance = {}
+        self.populate(instance)
+        constructor = instance.get("init")
+        if isinstance(constructor, MemingoFunction):
+            constructor.call(self.interpreter, list(args))
+        elif args:
+            raise RuntimeErrorMemingo("Class has no constructor accepting arguments")
+        return instance
+
+
 class Interpreter:
     def __init__(self, project_directory="."):
         self.project_directory = Path(project_directory).resolve()
@@ -211,6 +243,24 @@ class Interpreter:
                 "type": type(node).__name__,
                 "variables": self._debug_variables(),
             })
+        from .parser import Squad, SetProperty
+        if isinstance(node, Squad):
+            parent = self.evaluate(node.parent) if node.parent is not None else None
+            if node.parent is not None and not isinstance(parent, MemingoClass):
+                raise RuntimeErrorMemingo("Parent must be a class")
+            cls = MemingoClass(node, self.environment, parent, self)
+            self.environment.define(node.name, cls)
+            return cls
+        if isinstance(node, SetProperty):
+            target, key = self.evaluate(node.target), self.evaluate(node.key)
+            value = self.evaluate(node.value)
+            if not isinstance(target, (dict, list)):
+                raise RuntimeErrorMemingo("Property assignment requires an object or list")
+            try:
+                target[key] = value
+            except (TypeError, IndexError, KeyError) as exc:
+                raise RuntimeErrorMemingo("Invalid property assignment") from exc
+            return value
         if isinstance(node, Export):
             if not isinstance(node.declaration, (Let, Function)):
                 raise RuntimeErrorMemingo("export must wrap a top-level vibe or ritual declaration")
