@@ -44,7 +44,9 @@ def random_hex(count=32):
     return secrets.token_hex(count)
 
 def namespaces(project_directory=None):
+    from .concurrency import namespaces as concurrent_namespaces
     return {
+        "tasks": concurrent_namespaces(project_directory),
         "sqlite": {"open": lambda name=":memory:": open_database(name, project_directory)},
         "crypto": {
             "sha256": lambda text: hashlib.sha256(text.encode("utf-8")).hexdigest(),
