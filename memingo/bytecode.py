@@ -79,10 +79,13 @@ class Compiler:
         else:
             self.expression(n); self.emit("POP")
 
-def compile_source(source):
+def compile_source(source, optimized=False):
     compiler = Compiler()
     for stmt in p.parse(source).statements: compiler.statement(stmt)
     compiler.emit("CONST"); compiler.emit("RETURN")
+    if optimized:
+        from .optimizer import optimize
+        return optimize(compiler.code)
     return compiler.code
 
 class BytecodeFunction(MemingoFunction):
@@ -121,7 +124,8 @@ class VM:
             self.steps += 1
             if self.steps > self.max_steps: raise RuntimeErrorMemingo("Bytecode instruction limit exceeded")
             op, arg = code[ip]; ip += 1
-            if op == "CONST": stack.append(arg)
+            if op == "NOP": continue
+            elif op == "CONST": stack.append(arg)
             elif op == "LOAD": stack.append(env.get(arg))
             elif op == "DEFINE": env.define(arg, stack.pop())
             elif op == "DEFINE_TYPED": env.define(arg[0], stack.pop(), arg[1])
