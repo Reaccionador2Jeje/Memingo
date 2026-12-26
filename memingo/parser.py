@@ -22,6 +22,7 @@ class Export:
 class Let:
     name: str
     value: object
+    annotation: str = None
 
 
 @dataclass
@@ -224,8 +225,13 @@ class Parser:
 
     def _let_statement(self):
         name = self._consume("IDENTIFIER", "Expected variable name after 'vibe'").value
+        annotation = None
+        if self._match("COLON"):
+            annotation = self._consume("IDENTIFIER", "Expected type name").value
+            if annotation not in ("whole", "caption", "party", "based", "ghost", "list", "object", "any"):
+                raise ParseError("Unknown type: " + annotation)
         self._consume("EQUAL", "Expected '=' after variable name")
-        return Let(name, self._expression())
+        return Let(name, self._expression(), annotation)
 
     def _function_statement(self):
         name = self._consume("IDENTIFIER", "Expected function name").value
