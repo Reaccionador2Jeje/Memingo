@@ -85,6 +85,8 @@ class Function:
     name: str
     params: list
     body: list
+    param_types: dict = None
+    return_type: str = None
 
 
 @dataclass
@@ -233,24 +235,31 @@ class Parser:
         self._consume("EQUAL", "Expected '=' after variable name")
         return Let(name, self._expression(), annotation)
 
+    def _type_annotation(self):
+        token = self._advance()
+        if token.value not in ("whole", "caption", "party", "based", "ghost", "list", "object", "any"):
+            raise ParseError("Unknown type: " + str(token.value))
+        return token.value
+
     def _function_statement(self):
         name = self._consume("IDENTIFIER", "Expected function name").value
         self._consume("LPAREN", "Expected '(' after function name")
         self._skip_separators()
-        params = []
-        if not self._check("RPAREN"):
-            params.append(self._consume("IDENTIFIER", "Expected parameter name").value)
-            while True:
-                self._skip_separators()
-                if not self._match("COMMA"):
-                    break
-                self._skip_separators()
-                if self._check("RPAREN"):
-                    break
-                params.append(self._consume("IDENTIFIER", "Expected parameter name").value)
-        self._skip_separators()
+        params, types = [], {}
+        while not self._check("RPAREN"):
+            param = self._consume("IDENTIFIER", "Expected parameter name").value
+            if param in params:
+                raise ParseError("Duplicate parameter: " + param)
+            params.append(param)
+            if self._match("COLON"):
+                types[param] = self._type_annotation()
+            self._skip_separators()
+            if not self._match("COMMA"):
+                break
+            self._skip_separators()
         self._consume("RPAREN", "Expected ')' after parameters")
-        return Function(name, params, self._block())
+        result = self._type_annotation() if self._match("COLON") else None
+        return Function(name, params, self._block(), types, result)
 
     def _if_statement(self):
         condition = self._expression()
