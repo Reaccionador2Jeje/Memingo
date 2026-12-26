@@ -1,8 +1,12 @@
 """Memingo Desktop: a lightweight cross-platform editor for .mgo programs."""
 from __future__ import annotations
-import json, os, sys, tkinter as tk
+import json, os, sys
+try:
+    import tkinter as tk
+    from tkinter import filedialog, messagebox, ttk
+except ImportError:
+    tk = filedialog = messagebox = ttk = None
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
 from . import __version__
 from .interpreter import Interpreter, RuntimeErrorMemingo
 from .lexer import LexerError
@@ -22,7 +26,7 @@ ritual greet(person) {
 greet("creator")
 '''
 
-class FirstRunWizard(tk.Toplevel):
+class FirstRunWizard(tk.Toplevel if tk else object):
     """Choose a workspace and optionally create a starter project."""
     def __init__(self, parent, complete):
         super().__init__(parent)
@@ -72,7 +76,7 @@ class FirstRunWizard(tk.Toplevel):
         except (OSError, ValueError) as exc:
             messagebox.showerror("Setup could not finish", str(exc), parent=self)
 
-class MemingoDesktop(tk.Tk):
+class MemingoDesktop(tk.Tk if tk else object):
     def __init__(self, initial_file: Path | None = None):
         super().__init__()
         self.title(f"Memingo Desktop {__version__}")
@@ -226,8 +230,13 @@ class MemingoDesktop(tk.Tk):
         self.destroy()
 
 def main():
+    if tk is None:
+        raise SystemExit('Memingo Desktop requires Tkinter. On Debian/Ubuntu install python3-tk for your Python version.')
     initial_file = Path(sys.argv[1]).expanduser() if len(sys.argv) > 1 else None
-    MemingoDesktop(initial_file=initial_file).mainloop()
+    try:
+        MemingoDesktop(initial_file=initial_file).mainloop()
+    except tk.TclError as exc:
+        raise SystemExit(f'Cannot start Memingo Desktop: {exc}') from exc
 
 if __name__ == "__main__":
     main()
