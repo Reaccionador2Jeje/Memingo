@@ -51,10 +51,17 @@ class Throw:
 
 
 @dataclass
+class Interface:
+    name: str
+    methods: list
+
+
+@dataclass
 class Squad:
     name: str
     parent: object
     members: list
+    contracts: list = None
 
 
 @dataclass
@@ -178,6 +185,20 @@ class Parser:
             value = self._expression()
             self._consume("RPAREN", "Expected ')'")
             return Throw(value)
+        if self._check("IDENTIFIER") and self._peek().value == "interface" and self.tokens[self.index+1].kind == "IDENTIFIER":
+            self._advance()
+            name = self._advance().value
+            self._consume("LBRACE", "Expected interface body")
+            self._skip_separators()
+            methods = []
+            while not self._check("RBRACE"):
+                self._consume("RITUAL", "Expected method signature")
+                methods.append(self._function_statement(signature_only=True))
+                self._skip_separators()
+            self._consume("RBRACE", "Expected closing brace")
+            if len({m.name for m in methods}) != len(methods):
+                raise ParseError("Duplicate interface method")
+            return Interface(name, methods)
         if self._check("IDENTIFIER") and self._peek().value == "squad" and self.tokens[self.index+1].kind == "IDENTIFIER":
             self._advance()
             name = self._advance().value
@@ -185,10 +206,16 @@ class Parser:
             if self._check("IDENTIFIER") and self._peek().value == "extends":
                 self._advance()
                 parent = Variable(self._consume("IDENTIFIER", "Expected parent class").value)
+            contracts = []
+            if self._check("IDENTIFIER") and self._peek().value == "implements":
+                self._advance()
+                while True:
+                    contracts.append(self._consume("IDENTIFIER", "Expected interface name").value)
+                    if not self._match("COMMA"): break
             members = self._block()
             if any(not isinstance(m, (Let, Function)) for m in members):
                 raise ParseError("Class members must be vibe or ritual declarations")
-            return Squad(name, parent, members)
+            return Squad(name, parent, members, contracts)
         if self._match("VIBE"):
             return self._let_statement()
         if self._match("RITUAL"):
@@ -241,7 +268,7 @@ class Parser:
             raise ParseError("Unknown type: " + str(token.value))
         return token.value
 
-    def _function_statement(self):
+    def _function_statement(self, signature_only=False):
         name = self._consume("IDENTIFIER", "Expected function name").value
         self._consume("LPAREN", "Expected '(' after function name")
         self._skip_separators()
@@ -259,7 +286,7 @@ class Parser:
             self._skip_separators()
         self._consume("RPAREN", "Expected ')' after parameters")
         result = self._type_annotation() if self._match("COLON") else None
-        return Function(name, params, self._block(), types, result)
+        return Function(name, params, [] if signature_only else self._block(), types, result)
 
     def _if_statement(self):
         condition = self._expression()
