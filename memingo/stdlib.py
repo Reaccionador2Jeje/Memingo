@@ -7,6 +7,8 @@ import hmac
 import io
 import secrets
 import zlib
+import sqlite3
+from pathlib import Path
 
 _LIMIT = 8 * 1024 * 1024
 
@@ -41,8 +43,9 @@ def random_hex(count=32):
         raise ValueError("Invalid random byte count")
     return secrets.token_hex(count)
 
-def namespaces():
+def namespaces(project_directory=None):
     return {
+        "sqlite": {"open": lambda name=":memory:": open_database(name, project_directory)},
         "crypto": {
             "sha256": lambda text: hashlib.sha256(text.encode("utf-8")).hexdigest(),
             "sha512": lambda text: hashlib.sha512(text.encode("utf-8")).hexdigest(),
@@ -71,3 +74,25 @@ def parse_date(text):
     if value.tzinfo is None:
         raise ValueError("Date requires a timezone")
     return value
+
+def open_database(name, project_directory):
+    if name != ":memory:":
+        root = Path(project_directory or ".").resolve()
+        path = (root / name).resolve()
+        if root not in path.parents:
+            raise ValueError("Database must be inside project")
+        name = str(path)
+    connection = sqlite3.connect(name, timeout=5)
+    connection.row_factory = sqlite3.Row
+    connection.enable_load_extension(False)
+    connection.set_authorizer(lambda action, a, b, db, trigger:
+        sqlite3.SQLITE_DENY if action in (sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH) else sqlite3.SQLITE_OK)
+    def query(sql, params=()):
+        cursor = connection.execute(sql, params)
+        rows = cursor.fetchmany(10001) if cursor.description else []
+        if len(rows)>10000: raise ValueError("Query exceeds row limit")
+        return [dict(row) for row in rows]
+    def execute(sql, params=()):
+        return connection.execute(sql, params).rowcount
+    return {"query":query,"execute":execute,"commit":connection.commit,
+            "rollback":connection.rollback,"close":connection.close}
