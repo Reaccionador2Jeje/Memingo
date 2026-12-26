@@ -35,13 +35,29 @@ class ReturnSignal(Exception):
 _MISSING = object()
 
 
+def check_type(name, value, annotation):
+    checks = {"whole": lambda v: type(v) is int,
+              "party": lambda v: type(v) in (int, float),
+              "caption": lambda v: isinstance(v, str),
+              "based": lambda v: type(v) is bool,
+              "ghost": lambda v: v is None,
+              "list": lambda v: isinstance(v, list),
+              "object": lambda v: isinstance(v, dict),
+              "any": lambda v: True}
+    if annotation is not None and not checks[annotation](value):
+        raise RuntimeErrorMemingo(f"'{name}' expects {annotation}, got {type(value).__name__}")
+    return value
+
+
 class Environment:
     def __init__(self, parent=None):
         self.values = {}
+        self.annotations = {}
         self.parent = parent
 
-    def define(self, name, value):
-        self.values[name] = value
+    def define(self, name, value, annotation=None):
+        self.values[name] = check_type(name, value, annotation)
+        self.annotations[name] = annotation
 
     def get(self, name):
         if name in self.values:
@@ -52,7 +68,7 @@ class Environment:
 
     def assign(self, name, value):
         if name in self.values:
-            self.values[name] = value
+            self.values[name] = check_type(name, value, self.annotations.get(name))
             return
         if self.parent is not None:
             self.parent.assign(name, value)
@@ -282,7 +298,7 @@ class Interpreter:
             return self.execute(node.declaration)
         if isinstance(node, Let):
             value = self.evaluate(node.value)
-            self.environment.define(node.name, value)
+            self.environment.define(node.name, value, node.annotation)
             return value
         if isinstance(node, Assign):
             value = self.evaluate(node.value)
