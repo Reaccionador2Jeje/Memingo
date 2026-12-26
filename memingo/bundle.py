@@ -5,7 +5,7 @@ from . import parser as p
 from .bytecode import compile_source, VM
 
 VERSION = 1
-NO_ARG = {"POP","PRINT","GET","ENTER","EXIT","RETURN"}
+NO_ARG = {"POP","PRINT","GET","SET","THROW","ENTER","EXIT","RETURN"}
 JUMPS = {"AND","OR","FALSE","JUMP"}
 NAMES = {"LOAD","DEFINE","STORE"}
 COUNTS = {"LIST","CALL"}
@@ -35,6 +35,8 @@ def decode(code, depth=0):
             valid = arg is None
         elif op in JUMPS:
             valid = type(arg) is int and 0 <= arg < len(code)
+        elif op == "DEFINE_TYPED":
+            valid = isinstance(arg,list) and len(arg)==2 and isinstance(arg[0],str) and arg[0].isidentifier() and arg[1] in ("whole","party","caption","based","ghost","list","object","any")
         elif op in NAMES:
             valid = isinstance(arg,str) and arg.isidentifier()
         elif op in COUNTS:
