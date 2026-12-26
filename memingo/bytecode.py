@@ -72,7 +72,7 @@ class Compiler:
             self.expression(n.value); self.emit("THROW")
         elif isinstance(n, p.Attempt):
             self.emit("TRY", n)
-        elif isinstance(n, (p.Borrow, p.Squad)): self.emit("IMPORT", n)
+        elif isinstance(n, (p.Borrow, p.Squad, p.Interface)): self.emit("IMPORT", n)
         elif isinstance(n, p.SetProperty):
             self.expression(n.target); self.expression(n.key); self.expression(n.value)
             self.emit("SET")
