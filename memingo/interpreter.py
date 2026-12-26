@@ -96,9 +96,42 @@ class MemingoFunction:
         return check_type(self.declaration.name, None, self.declaration.return_type)
 
 
+class MemingoInterface:
+    def __init__(self, node):
+        self.node = node
+
+
+def method_signature(method):
+    return (tuple((method.param_types or {}).get(p) for p in method.params), method.return_type)
+
+
 class MemingoClass:
     def __init__(self, node, closure, parent, interpreter):
         self.node, self.closure, self.parent, self.interpreter = node, closure, parent, interpreter
+
+    def methods(self):
+        result = self.parent.methods() if self.parent is not None else {}
+        for member in self.node.members:
+            if isinstance(member, Function):
+                result[member.name] = member
+            else:
+                result.pop(member.name, None)
+        return result
+
+    def validate_contracts(self):
+        methods = self.methods()
+        contracts = list(self.parent.contracts) if self.parent is not None else []
+        for name in self.node.contracts or []:
+            contract = self.closure.get(name)
+            if not isinstance(contract, MemingoInterface):
+                raise RuntimeErrorMemingo(name + " is not an interface")
+            contracts.append(contract)
+        for contract in contracts:
+            for required in contract.node.methods:
+                actual = methods.get(required.name)
+                if actual is None or method_signature(actual) != method_signature(required):
+                    raise RuntimeErrorMemingo(f"Class {self.node.name} does not implement {contract.node.name}.{required.name}")
+        self.contracts = contracts
 
     def populate(self, instance):
         if self.parent is not None:
@@ -267,7 +300,10 @@ class Interpreter:
                 "type": type(node).__name__,
                 "variables": self._debug_variables(),
             })
-        from .parser import Squad, SetProperty, Attempt, Throw
+        from .parser import Squad, SetProperty, Attempt, Throw, Interface
+        if isinstance(node, Interface):
+            self.environment.define(node.name, MemingoInterface(node))
+            return None
         if isinstance(node, Throw):
             raise ThrownError(self.evaluate(node.value))
         if isinstance(node, Attempt):
@@ -282,6 +318,7 @@ class Interpreter:
             if node.parent is not None and not isinstance(parent, MemingoClass):
                 raise RuntimeErrorMemingo("Parent must be a class")
             cls = MemingoClass(node, self.environment, parent, self)
+            cls.validate_contracts()
             self.environment.define(node.name, cls)
             return cls
         if isinstance(node, SetProperty):
