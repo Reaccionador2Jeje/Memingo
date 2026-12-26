@@ -65,7 +65,10 @@ class Compiler:
             for stmt in n.body: child.statement(stmt)
             child.emit("CONST"); child.emit("RETURN")
             self.emit("FUNCTION", (n, child.code))
-        elif isinstance(n, p.Borrow): self.emit("IMPORT", n)
+        elif isinstance(n, (p.Borrow, p.Squad)): self.emit("IMPORT", n)
+        elif isinstance(n, p.SetProperty):
+            self.expression(n.target); self.expression(n.key); self.expression(n.value)
+            self.emit("SET")
         else:
             self.expression(n); self.emit("POP")
 
@@ -123,6 +126,13 @@ class VM:
                 key, target = stack.pop(), stack.pop()
                 try: stack.append(target[key])
                 except (KeyError, IndexError, TypeError) as exc: raise RuntimeErrorMemingo("Invalid property access") from exc
+            elif op == "SET":
+                value, key, target = stack.pop(), stack.pop(), stack.pop()
+                if not isinstance(target, (dict, list)):
+                    raise RuntimeErrorMemingo("Property assignment requires an object or list")
+                try: target[key] = value
+                except (TypeError, IndexError, KeyError) as exc:
+                    raise RuntimeErrorMemingo("Invalid property assignment") from exc
             elif op == "UNARY":
                 value = stack.pop()
                 if arg == "!": stack.append(not bool(value))
