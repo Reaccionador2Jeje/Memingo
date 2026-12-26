@@ -1,6 +1,6 @@
 """Experimental stack bytecode engine for Memingo 1.0."""
 from . import parser as p
-from .interpreter import Interpreter, Environment, MemingoFunction, RuntimeErrorMemingo
+from .interpreter import Interpreter, Environment, MemingoFunction, RuntimeErrorMemingo, ThrownError, ReturnSignal
 
 class Compiler:
     def __init__(self):
@@ -65,6 +65,10 @@ class Compiler:
             for stmt in n.body: child.statement(stmt)
             child.emit("CONST"); child.emit("RETURN")
             self.emit("FUNCTION", (n, child.code))
+        elif isinstance(n, p.Throw):
+            self.expression(n.value); self.emit("THROW")
+        elif isinstance(n, p.Attempt):
+            self.emit("TRY", n)
         elif isinstance(n, (p.Borrow, p.Squad)): self.emit("IMPORT", n)
         elif isinstance(n, p.SetProperty):
             self.expression(n.target); self.expression(n.key); self.expression(n.value)
@@ -162,11 +166,14 @@ class VM:
                     except RuntimeErrorMemingo: raise
                     except Exception as exc: raise RuntimeErrorMemingo(str(exc)) from exc
                 else: raise RuntimeErrorMemingo("Attempted to call a non-function value")
-            elif op == "IMPORT":
+            elif op == "THROW": raise ThrownError(stack.pop())
+            elif op in ("IMPORT", "TRY"):
                 previous = host.environment
                 try:
                     host.environment = env
                     host.execute(arg)
+                except ReturnSignal as signal:
+                    return signal.value
                 finally: host.environment = previous
             elif op == "RETURN": return stack.pop()
             else: raise RuntimeErrorMemingo("Unknown opcode: " + op)
