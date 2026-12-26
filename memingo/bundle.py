@@ -5,7 +5,7 @@ from . import parser as p
 from .bytecode import compile_source, VM
 
 VERSION = 1
-NO_ARG = {"POP","PRINT","GET","SET","THROW","ENTER","EXIT","RETURN"}
+NO_ARG = {"NOP","POP","PRINT","GET","SET","THROW","ENTER","EXIT","RETURN"}
 JUMPS = {"AND","OR","FALSE","JUMP"}
 NAMES = {"LOAD","DEFINE","STORE"}
 COUNTS = {"LIST","CALL"}
@@ -65,8 +65,8 @@ def decode(code, depth=0):
     if result[-1][0] != "RETURN": raise ValueError("Missing terminal return")
     return result
 
-def build(source, destination):
-    code = encode(compile_source(source))
+def build(source, destination, optimized=False):
+    code = encode(compile_source(source, optimized=optimized))
     decode(code)
     data = json.dumps({"format":"memingo-bytecode","version":VERSION,"code":code},ensure_ascii=False,allow_nan=False).encode("utf-8")
     if len(data)>MAX_BYTES: raise ValueError("Bundle too large")
@@ -92,13 +92,14 @@ def main():
     sub=cli.add_subparsers(dest="command",required=True)
     compiler=sub.add_parser("build")
     compiler.add_argument("source",type=Path)
+    compiler.add_argument("--optimize",action="store_true")
     compiler.add_argument("-o","--output",type=Path,required=True)
     runner=sub.add_parser("run")
     runner.add_argument("bundle",type=Path)
     runner.add_argument("--max-steps",type=int,default=1000000)
     args=cli.parse_args()
     if args.command=="build":
-        build(args.source.read_text(encoding="utf-8"),args.output)
+        build(args.source.read_text(encoding="utf-8"),args.output,args.optimize)
     else:
         for line in run(args.bundle,args.max_steps): print(line)
 
