@@ -31,6 +31,20 @@ class Assign:
 
 
 @dataclass
+class SetProperty:
+    target: object
+    key: object
+    value: object
+
+
+@dataclass
+class Squad:
+    name: str
+    parent: object
+    members: list
+
+
+@dataclass
 class Say:
     value: object
 
@@ -132,6 +146,17 @@ class Parser:
         return node
 
     def _statement_impl(self):
+        if self._check("IDENTIFIER") and self._peek().value == "squad" and self.tokens[self.index+1].kind == "IDENTIFIER":
+            self._advance()
+            name = self._advance().value
+            parent = None
+            if self._check("IDENTIFIER") and self._peek().value == "extends":
+                self._advance()
+                parent = Variable(self._consume("IDENTIFIER", "Expected parent class").value)
+            members = self._block()
+            if any(not isinstance(m, (Let, Function)) for m in members):
+                raise ParseError("Class members must be vibe or ritual declarations")
+            return Squad(name, parent, members)
         if self._match("VIBE"):
             return self._let_statement()
         if self._match("RITUAL"):
@@ -164,6 +189,8 @@ class Parser:
                 return Assign(name, self._expression())
             self.index -= 1
         expr = self._expression()
+        if isinstance(expr, Get) and self._match("EQUAL"):
+            return SetProperty(expr.target, expr.key, self._expression())
         return expr
 
     def _let_statement(self):
