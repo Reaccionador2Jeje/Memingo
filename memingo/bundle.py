@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 from . import parser as p
 from .bytecode import compile_source, VM
+from .ast_codec import encode_node, decode_node
 
 VERSION = 1
 NO_ARG = {"NOP","POP","PRINT","GET","SET","THROW","ENTER","EXIT","RETURN"}
@@ -17,8 +18,8 @@ def encode(code):
         if op == "FUNCTION":
             node, body = arg
             arg = {"name":node.name,"params":node.params,"types":node.param_types or {},"return":node.return_type,"code":encode(body)}
-        elif op == "IMPORT":
-            raise ValueError("Portable bundles do not yet support borrow")
+        elif op in ("IMPORT", "TRY"):
+            arg = encode_node(arg)
         result.append([op,arg])
     return result
 
@@ -49,6 +50,9 @@ def decode(code, depth=0):
             valid = arg in ("!","-")
         elif op == "BINARY":
             valid = arg in ("+","-","*","/","%","==","!=","<",">","<=",">=")
+        elif op in ("IMPORT", "TRY"):
+            arg = decode_node(arg)
+            valid = isinstance(arg, p.Attempt) if op == "TRY" else isinstance(arg, (p.Borrow,p.Squad,p.Interface))
         elif op == "FUNCTION":
             valid = isinstance(arg,dict) and isinstance(arg.get("name"),str) and arg["name"].isidentifier() and isinstance(arg.get("params"),list) and all(isinstance(x,str) and x.isidentifier() for x in arg["params"])
             if valid:
