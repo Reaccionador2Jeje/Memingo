@@ -21,6 +21,12 @@ class RuntimeErrorMemingo(Exception):
     pass
 
 
+class ThrownError(RuntimeErrorMemingo):
+    def __init__(self, value):
+        self.value = value
+        super().__init__(str(value))
+
+
 class ReturnSignal(Exception):
     def __init__(self, value):
         self.value = value
@@ -243,7 +249,16 @@ class Interpreter:
                 "type": type(node).__name__,
                 "variables": self._debug_variables(),
             })
-        from .parser import Squad, SetProperty
+        from .parser import Squad, SetProperty, Attempt, Throw
+        if isinstance(node, Throw):
+            raise ThrownError(self.evaluate(node.value))
+        if isinstance(node, Attempt):
+            try:
+                return self.execute_block(node.body, Environment(self.environment))
+            except RuntimeErrorMemingo as error:
+                scope = Environment(self.environment)
+                scope.define(node.name, error.value if isinstance(error, ThrownError) else str(error))
+                return self.execute_block(node.handler, scope)
         if isinstance(node, Squad):
             parent = self.evaluate(node.parent) if node.parent is not None else None
             if node.parent is not None and not isinstance(parent, MemingoClass):
