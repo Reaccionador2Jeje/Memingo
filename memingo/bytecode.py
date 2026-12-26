@@ -1,6 +1,6 @@
 """Experimental stack bytecode engine for Memingo 1.0."""
 from . import parser as p
-from .interpreter import Interpreter, Environment, MemingoFunction, RuntimeErrorMemingo, ThrownError, ReturnSignal
+from .interpreter import Interpreter, Environment, MemingoFunction, RuntimeErrorMemingo, ThrownError, ReturnSignal, check_type
 
 class Compiler:
     def __init__(self):
@@ -94,8 +94,8 @@ class BytecodeFunction(MemingoFunction):
         if len(arguments) != len(self.declaration.params):
             raise RuntimeErrorMemingo("Incorrect argument count for " + self.declaration.name)
         env = Environment(self.closure)
-        for name, value in zip(self.declaration.params, arguments): env.define(name, value)
-        return self.vm.execute(self.code, env)
+        for name, value in zip(self.declaration.params, arguments): env.define(name, value, (self.declaration.param_types or {}).get(name))
+        return check_type(self.declaration.name, self.vm.execute(self.code, env), self.declaration.return_type)
 
 class VM:
     def __init__(self, project_directory=".", max_steps=1000000):
