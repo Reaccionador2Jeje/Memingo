@@ -16,7 +16,7 @@ def encode(code):
     for op, arg in code:
         if op == "FUNCTION":
             node, body = arg
-            arg = {"name":node.name,"params":node.params,"code":encode(body)}
+            arg = {"name":node.name,"params":node.params,"types":node.param_types or {},"return":node.return_type,"code":encode(body)}
         elif op == "IMPORT":
             raise ValueError("Portable bundles do not yet support borrow")
         result.append([op,arg])
@@ -52,7 +52,12 @@ def decode(code, depth=0):
         elif op == "FUNCTION":
             valid = isinstance(arg,dict) and isinstance(arg.get("name"),str) and arg["name"].isidentifier() and isinstance(arg.get("params"),list) and all(isinstance(x,str) and x.isidentifier() for x in arg["params"])
             if valid:
-                arg = (p.Function(arg["name"],arg["params"],[]),decode(arg.get("code"),depth+1))
+                types = arg.get("types", {})
+                ret = arg.get("return")
+                allowed = ("whole","party","caption","based","ghost","list","object","any")
+                if not isinstance(types,dict) or any(k not in arg["params"] or v not in allowed for k,v in types.items()) or (ret is not None and ret not in allowed):
+                    raise ValueError("Invalid function type annotations")
+                arg = (p.Function(arg["name"],arg["params"],[],types,ret),decode(arg.get("code"),depth+1))
         else:
             valid = False
         if not valid: raise ValueError("Invalid operand for "+op)
