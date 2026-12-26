@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from .parser import (
     Assign, Binary, Borrow, Call, Export, Function, Get, If, Let, ListExpression,
     Literal, MapExpression, Program, Return, Say, Unary, Variable, While,
+    Squad, Interface, Attempt, Throw, SetProperty,
 )
 
 
@@ -105,7 +106,49 @@ class SemanticAnalyzer:
 
     def _statements(self, statements):
         for node in statements:
-            if isinstance(node, Let):
+            if isinstance(node, Interface):
+                self._declare(node.name, node)
+            elif isinstance(node, Squad):
+                if node.parent is not None:
+                    self._expression(node.parent)
+                for contract in node.contracts or []:
+                    if self.scope.resolve(contract) is None:
+                        self._report("1006", f"undefined interface '{contract}'", node)
+                self._declare(node.name, node)
+                previous = self.scope
+                self.scope = _Scope(previous)
+                self.scope.names["self"] = (0, 0)
+                seen = set()
+                for member in node.members:
+                    if member.name in seen:
+                        self._report("1001", f"duplicate class member '{member.name}'", member)
+                    seen.add(member.name)
+                    if isinstance(member, Function):
+                        outer = self.scope
+                        self.scope = _Scope(outer, function=True)
+                        for param in member.params:
+                            self.scope.names[param] = (0, 0)
+                        self._statements(member.body)
+                        self.scope = outer
+                    elif isinstance(member, Let):
+                        self._expression(member.value)
+                        self._literal_type(member.value, member.annotation, member)
+                self.scope = previous
+            elif isinstance(node, Attempt):
+                self._in_block(node.body)
+                previous = self.scope
+                self.scope = _Scope(previous)
+                self._declare(node.name, node)
+                self._statements(node.handler)
+                self.scope = previous
+            elif isinstance(node, Throw):
+                self._expression(node.value)
+            elif isinstance(node, SetProperty):
+                self._expression(node.target)
+                self._expression(node.key)
+                self._expression(node.value)
+            elif isinstance(node, Let):
+                self._literal_type(node.value, node.annotation, node)
                 self._expression(node.value)
                 self._declare(node.name, node)
             elif isinstance(node, Assign):
@@ -151,6 +194,17 @@ class SemanticAnalyzer:
                 self._statements([node.declaration])
             else:
                 self._expression(node)
+
+    def _literal_type(self, expression, annotation, node):
+        if not annotation or annotation == "any" or not isinstance(expression, Literal):
+            return
+        value = expression.value
+        checks = {"whole": type(value) is int, "party": type(value) in (int,float),
+                  "caption": isinstance(value,str), "based": type(value) is bool,
+                  "ghost": value is None, "list": isinstance(value,list),
+                  "object": isinstance(value,dict)}
+        if annotation in checks and not checks[annotation]:
+            self._report("1009", f"literal is incompatible with type '{annotation}'", node)
 
     def _namespace_value(self, node):
         if isinstance(node, Variable):
