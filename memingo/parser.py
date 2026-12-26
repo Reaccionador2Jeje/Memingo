@@ -38,6 +38,18 @@ class SetProperty:
 
 
 @dataclass
+class Attempt:
+    body: list
+    name: str
+    handler: list
+
+
+@dataclass
+class Throw:
+    value: object
+
+
+@dataclass
 class Squad:
     name: str
     parent: object
@@ -146,6 +158,23 @@ class Parser:
         return node
 
     def _statement_impl(self):
+        if self._check("IDENTIFIER") and self._peek().value == "try" and self.tokens[self.index+1].kind == "LBRACE":
+            self._advance()
+            body = self._block()
+            self._skip_separators()
+            catch = self._consume("IDENTIFIER", "Expected catch")
+            if catch.value != "catch":
+                raise ParseError("Expected catch")
+            self._consume("LPAREN", "Expected '('")
+            name = self._consume("IDENTIFIER", "Expected error name").value
+            self._consume("RPAREN", "Expected ')'")
+            return Attempt(body, name, self._block())
+        if self._check("IDENTIFIER") and self._peek().value == "throw" and self.tokens[self.index+1].kind == "LPAREN":
+            self._advance()
+            self._advance()
+            value = self._expression()
+            self._consume("RPAREN", "Expected ')'")
+            return Throw(value)
         if self._check("IDENTIFIER") and self._peek().value == "squad" and self.tokens[self.index+1].kind == "IDENTIFIER":
             self._advance()
             name = self._advance().value
