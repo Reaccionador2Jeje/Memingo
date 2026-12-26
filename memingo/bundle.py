@@ -1,0 +1,99 @@
+"""Portable JSON bytecode bundles, with structural validation."""
+import json
+from pathlib import Path
+from . import parser as p
+from .bytecode import compile_source, VM
+
+VERSION = 1
+NO_ARG = {"POP","PRINT","GET","ENTER","EXIT","RETURN"}
+JUMPS = {"AND","OR","FALSE","JUMP"}
+NAMES = {"LOAD","DEFINE","STORE"}
+COUNTS = {"LIST","CALL"}
+MAX_BYTES = 8 * 1024 * 1024
+
+def encode(code):
+    result = []
+    for op, arg in code:
+        if op == "FUNCTION":
+            node, body = arg
+            arg = {"name":node.name,"params":node.params,"code":encode(body)}
+        elif op == "IMPORT":
+            raise ValueError("Portable bundles do not yet support borrow")
+        result.append([op,arg])
+    return result
+
+def decode(code, depth=0):
+    if depth > 64 or not isinstance(code,list) or not code or len(code)>100000:
+        raise ValueError("Invalid code block")
+    result = []
+    for instruction in code:
+        if not isinstance(instruction,list) or len(instruction)!=2:
+            raise ValueError("Invalid instruction")
+        op,arg = instruction
+        if not isinstance(op,str): raise ValueError("Invalid opcode")
+        if op in NO_ARG:
+            valid = arg is None
+        elif op in JUMPS:
+            valid = type(arg) is int and 0 <= arg < len(code)
+        elif op in NAMES:
+            valid = isinstance(arg,str) and arg.isidentifier()
+        elif op in COUNTS:
+            valid = type(arg) is int and 0 <= arg <= 100000
+        elif op == "CONST":
+            valid = arg is None or type(arg) in (str,int,float,bool)
+        elif op == "MAP":
+            valid = isinstance(arg,list) and all(isinstance(x,str) for x in arg)
+        elif op == "UNARY":
+            valid = arg in ("!","-")
+        elif op == "BINARY":
+            valid = arg in ("+","-","*","/","%","==","!=","<",">","<=",">=")
+        elif op == "FUNCTION":
+            valid = isinstance(arg,dict) and isinstance(arg.get("name"),str) and arg["name"].isidentifier() and isinstance(arg.get("params"),list) and all(isinstance(x,str) and x.isidentifier() for x in arg["params"])
+            if valid:
+                arg = (p.Function(arg["name"],arg["params"],[]),decode(arg.get("code"),depth+1))
+        else:
+            valid = False
+        if not valid: raise ValueError("Invalid operand for "+op)
+        result.append((op,arg))
+    if result[-1][0] != "RETURN": raise ValueError("Missing terminal return")
+    return result
+
+def build(source, destination):
+    code = encode(compile_source(source))
+    decode(code)
+    data = json.dumps({"format":"memingo-bytecode","version":VERSION,"code":code},ensure_ascii=False,allow_nan=False).encode("utf-8")
+    if len(data)>MAX_BYTES: raise ValueError("Bundle too large")
+    Path(destination).write_bytes(data)
+
+def load(path):
+    with Path(path).open("rb") as stream:
+        data = stream.read(MAX_BYTES+1)
+    if len(data)>MAX_BYTES: raise ValueError("Bundle too large")
+    obj = json.loads(data)
+    if not isinstance(obj,dict) or obj.get("format")!="memingo-bytecode" or obj.get("version")!=VERSION:
+        raise ValueError("Unsupported bundle format")
+    return decode(obj.get("code"))
+
+def run(path,max_steps=1000000):
+    vm = VM(Path(path).resolve().parent,max_steps)
+    vm.execute(load(path),vm.interpreter.global_environment)
+    return list(vm.interpreter.output)
+
+def main():
+    import argparse
+    cli=argparse.ArgumentParser(description="Memingo portable bytecode tools (experimental)")
+    sub=cli.add_subparsers(dest="command",required=True)
+    compiler=sub.add_parser("build")
+    compiler.add_argument("source",type=Path)
+    compiler.add_argument("-o","--output",type=Path,required=True)
+    runner=sub.add_parser("run")
+    runner.add_argument("bundle",type=Path)
+    runner.add_argument("--max-steps",type=int,default=1000000)
+    args=cli.parse_args()
+    if args.command=="build":
+        build(args.source.read_text(encoding="utf-8"),args.output)
+    else:
+        for line in run(args.bundle,args.max_steps): print(line)
+
+if __name__=="__main__":
+    main()
