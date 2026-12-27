@@ -1,10 +1,10 @@
 MEMINGO_COMMANDS = (
-    "repl doctor update-self init run eval check stats info deps clean dev build test serve ide",
+    "repl doctor update-self init run package-cli eval check stats info deps clean dev build test serve ide",
     "add remove install update fmt completion",
 )
 
 MGOA_COMMANDS = (
-    "login logout whoami search info list add install install-app update update-app remove remove-app apps publish completion",
+    "login logout whoami search info list add expose install install-app update update-app remove remove-app apps publish completion",
 )
 
 

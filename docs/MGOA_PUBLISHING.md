@@ -225,3 +225,50 @@ mingoterm
 
 The optional manifest setting `backend = "gtk3-vte"` lets MGOA report the
 required native libraries without attempting privileged package installation.
+
+## Executable commands for libraries and existing installations
+
+Starting with the updated Memingo 1.0 runtime, an explicit package install
+also creates a global command even if the package is a library without
+an `[executables]` table. The library remains importable from Memingo.
+Declared application commands and graphical desktop entries still take
+priority.
+
+```sh
+mgoa add randomkit          # project dependency + executable on PATH
+randomkit                   # available rituals and usage
+randomkit roll 6            # invoke an exported ritual
+randomkit roll_many 6 4
+randomkit pick '["Linux","Memingo","AnduinOS"]'
+mgoa install mathkit         # standalone command without requiring a project
+mathkit factorial 5
+```
+
+Parameters accept JSON numbers, booleans, arrays, objects, and ordinary shell
+strings. To pass text that looks like JSON, use `--text VALUE` or a
+JSON-quoted string. Run the command with `--help` to see signatures.
+The library CLI only invokes declared public rituals (explicit exports when
+present). `--get NAME` retrieves public values; `--run` explicitly runs
+the entry file. Script-friendly output has no extra banner.
+
+To create commands for packages installed with an older version of MGOA:
+
+```sh
+cd /path/to/your/project
+mgoa expose --all
+# or:
+mgoa expose randomkit mathkit
+```
+
+This uses the project's existing lockfile and package files, verifies their
+integrity, and installs independent copies in the MGOA application store.
+No network download is required. If a library's name is already used by an
+unrelated executable, MGOA uses `mgoa-<name>` rather than overwriting or
+shadowing the existing command. `mgoa add --project-only <package>` opts out
+of global installation.
+
+Global library CLI file operations are scoped to the user's working
+directory. Runtime-created command wrappers are installed on Linux and
+macOS; on Windows project dependency installation remains available.
+Only packages declaring a graphical desktop entry appear in the desktop
+application menu.

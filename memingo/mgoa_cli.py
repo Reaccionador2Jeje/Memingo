@@ -1,4 +1,5 @@
 import argparse
+import os
 import sys
 
 from . import __version__
@@ -11,7 +12,7 @@ from .auth import AuthError, login as atdev_login, logout as atdev_logout, user_
 from .mgoa import (
     PackageError, add_package, install_project, list_installed, package_info,
     publish_package, publish_to_atdev, publish_to_mirror, remove_package, search_registry,
-    install_app, list_apps, remove_app, audit_project, restore_offline,
+    install_app, list_apps, remove_app, audit_project, restore_offline, expose_project_packages,
 )
 
 
@@ -35,13 +36,19 @@ def main(argv=None):
     list_parser = subparsers.add_parser("list", help="List installed project packages")
     list_parser.add_argument("--project", default=".")
 
-    add_parser = subparsers.add_parser("add", help="Install a package into a project")
+    add_parser = subparsers.add_parser("add", help="Install a package into a project and register its global command")
     add_parser.add_argument(
         "spec",
         help="name, name@version, local .mgo file or directory, HTTP(S) archive URL, or ZIP archive",
     )
     add_parser.add_argument("--project", default=".")
+    add_parser.add_argument("--project-only", action="store_true", help="Install only the dependency, without a global command")
     add_parser.add_argument("--registry", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+
+    expose_parser = subparsers.add_parser("expose", help="Create global commands for previously added packages without downloading again")
+    expose_parser.add_argument("names", nargs="*", help="One or more already-installed package names")
+    expose_parser.add_argument("--all", action="store_true", help="Expose every installed dependency of this project")
+    expose_parser.add_argument("--project", default=".")
 
     install_parser = subparsers.add_parser("install", help="Install a package command globally, or project dependencies when no package is given")
     install_parser.add_argument("spec", nargs="?", help="Package name or name@version; omit to install project dependencies")
@@ -112,7 +119,8 @@ def main(argv=None):
                 "mgoa whoami             Show your AtDev identity",
                 "mgoa logout             Remove the local AtDev session",
                 "mgoa search <text>      Find packages",
-                "mgoa add <package>      Install a library into a project",
+                "mgoa add <package>      Install a library and its command",
+                "mgoa expose --all      Register commands from existing project packages",
                 "mgoa install <package>  Install package commands globally",
                 "mgoa install            Install project dependencies",
                 "mgoa list               Inspect installed dependencies",
@@ -231,11 +239,34 @@ def main(argv=None):
                 for item in applications
             ])
             return 0
-        if args.command == "add":
-            installed = add_package(args.project, args.spec, args.registry)
-            heading("Package installed")
-            success(f"{installed['name']}@{installed['version']}")
-            return 0
+        if args.command in {"add", "expose"}:
+            if args.command == "add":
+                installed = add_package(args.project, args.spec, args.registry)
+                heading("Package installed")
+                success(f"{installed['name']}@{installed['version']}")
+                if args.project_only:
+                    return 0
+                if os.name == "nt":
+                    info("Global executable installation is currently available on Linux and macOS.")
+                    return 0
+                names = [installed["name"]]
+            else:
+                if args.all == bool(args.names):
+                    raise PackageError("Use mgoa expose --all or provide package names, not both")
+                names = None if args.all else args.names
+            registered, failures = expose_project_packages(args.project, names)
+            for package in registered:
+                for command in package["commands"]:
+                    success(f"Command available globally: {command}")
+                if package.get("desktop"):
+                    success("Desktop application registered: " + package["desktop"])
+                for message in package.get("warnings", []):
+                    info(message)
+            for failure in failures:
+                error(f"{failure['name']}: {failure['error']}")
+            if registered:
+                info("If the command is not found, add ~/.local/bin to PATH.")
+            return 1 if failures else 0
         if args.command == "audit":
             results = audit_project(args.project)
             table(["package", "integrity"], [[r["name"], r["status"]] for r in results])

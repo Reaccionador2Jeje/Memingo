@@ -162,8 +162,9 @@ class MemingoClass:
 
 
 class Interpreter:
-    def __init__(self, project_directory=".", program_arguments=None):
+    def __init__(self, project_directory=".", program_arguments=None, file_directory=None):
         self.project_directory = Path(project_directory).resolve()
+        self.file_directory = Path(file_directory).resolve() if file_directory is not None else self.project_directory
         self.output = []
         self.debug_trace = None
         self._loading_packages = set()
@@ -741,7 +742,7 @@ class Interpreter:
                 stream.write(data)
         except OSError as error:
             raise RuntimeErrorMemingo(f"save_upload() failed: {error}") from error
-        relative_path = target.relative_to(self.project_directory).as_posix()
+        relative_path = target.relative_to(self.file_directory).as_posix()
         return {
             "filename": stored_name,
             "original_name": original_name,
@@ -789,8 +790,8 @@ class Interpreter:
         candidate = Path(path)
         if candidate.is_absolute():
             raise RuntimeErrorMemingo(f"{function}() requires a path inside the project")
-        resolved = (self.project_directory / candidate).resolve()
-        if resolved != self.project_directory and self.project_directory not in resolved.parents:
+        resolved = (self.file_directory / candidate).resolve()
+        if resolved != self.file_directory and self.file_directory not in resolved.parents:
             raise RuntimeErrorMemingo(f"{function}() cannot leave the project directory")
         return resolved
 

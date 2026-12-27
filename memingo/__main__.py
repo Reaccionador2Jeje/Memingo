@@ -800,6 +800,11 @@ def _main(argv=None) -> int:
     run_parser.add_argument("path", nargs="?", default=None)
     run_parser.add_argument("program_arguments", nargs=argparse.REMAINDER, help="Arguments passed to program_args()")
 
+    package_cli = subparsers.add_parser("package-cli", help="Run exported rituals of an installed package")
+    package_cli.add_argument("path")
+    package_cli.add_argument("name")
+    package_cli.add_argument("arguments", nargs=argparse.REMAINDER)
+
     debug_parser = subparsers.add_parser("debug", help="Run a file and collect a statement-by-statement debug trace")
     debug_parser.add_argument("path", help="Memingo .mgo source file")
     debug_parser.add_argument("--breakpoints", default="", help="Comma-separated source line numbers to mark")
@@ -876,7 +881,7 @@ def _main(argv=None) -> int:
 
     args = parser.parse_args(argv)
 
-    raw_output_commands = {"completion", "ide", "lsp", "run", "debug", "eval", "repl", "dev", "serve", "api", "test"}
+    raw_output_commands = {"completion", "ide", "lsp", "run", "package-cli", "debug", "eval", "repl", "dev", "serve", "api", "test"}
     if args.command not in raw_output_commands and args.command is not None:
         command_header("memingo", args.command)
 
@@ -923,6 +928,10 @@ def _main(argv=None) -> int:
                 return run_project(target, arguments)
             return run_file(args.path, arguments)
         return run_project(".", arguments)
+    if args.command == "package-cli":
+        from .package_cli import run_package_cli
+        arguments = args.arguments[1:] if args.arguments[:1] == ["--"] else args.arguments
+        return run_package_cli(args.path, args.name, arguments)
     if args.command == "debug":
         try:
             breakpoints = [int(value) for value in args.breakpoints.split(",") if value.strip()]

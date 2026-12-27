@@ -626,7 +626,7 @@ def _app_install_paths(system=False):
 
 
 def install_app(spec, registry_url=None, system=False):
-    """Install a package's declared [executables] into the user's command PATH."""
+    """Install declared commands or generate a CLI for a library package."""
     data_root, bin_root = _app_install_paths(system)
     resolved = resolve_package(spec, registry_url)
     source = resolved.path
@@ -643,11 +643,16 @@ def install_app(spec, registry_url=None, system=False):
     if expected_version and version != expected_version:
         raise PackageError(f"Package archive version mismatch: registry requested {expected_version}, archive contains {version}")
     executables = metadata.get("executables", {})
-    if not isinstance(executables, dict) or not executables:
-        raise PackageError(
-            f"Package '{name}' does not declare [executables]. "
-            "Libraries should be installed with 'mgoa add' inside a project."
-        )
+    if not isinstance(executables, dict):
+        raise PackageError("[executables] must be a table")
+    generated = not executables
+    if generated and package.get("type", "library") != "library":
+        raise PackageError(f"Application or tool '{name}' must declare [executables]")
+    published_executables = (resolved.release or {}).get("executables")
+    if isinstance(published_executables, dict) and published_executables != executables:
+        raise PackageError("Executable commands in the archive do not match the registry metadata")
+    if generated:
+        executables = {name: package.get("entry", "main.mgo")}
     commands = {}
     for command, relative in executables.items():
         _validate_package_name(command, "executable command")
@@ -661,15 +666,13 @@ def install_app(spec, registry_url=None, system=False):
             raise PackageError(f"Executable entry does not exist: {relative}")
         commands[command] = relative
 
-    published_executables = (resolved.release or {}).get("executables")
-    if isinstance(published_executables, dict) and published_executables != commands:
-        raise PackageError("Executable commands in the archive do not match the registry metadata")
-
     desktop = metadata.get("desktop")
     desktop_text = None
     desktop_path = None
     warnings = []
     if desktop is not None:
+        if generated:
+            raise PackageError("Graphical applications must declare [executables]")
         if not isinstance(desktop, dict) or desktop.get("exec") not in commands:
             raise PackageError("[desktop] must declare an installed executable in exec")
         if not sys.platform.startswith("linux"):
@@ -719,11 +722,25 @@ def install_app(spec, registry_url=None, system=False):
     if not runtime:
         raise PackageError("Memingo runtime not found in PATH; install Memingo first")
     runtime = str(Path(runtime).absolute())
-    # Check every command before changing any installed files.
-    for command in commands:
+    # Refuse to overwrite or shadow unrelated executables.
+    def command_conflict(command):
         wrapper = bin_root / command
-        if wrapper.is_symlink() or (wrapper.exists() and (command not in previous.get("commands", {}) or not wrapper.is_file() or str(data_root / name) not in wrapper.read_text(encoding="utf-8", errors="replace"))):
-            raise PackageError(f"Command '{command}' already exists: refusing to overwrite it")
+        owned = (command in previous.get("commands", {}) and not wrapper.is_symlink()
+                 and wrapper.is_file() and str(data_root / name) in wrapper.read_text(encoding="utf-8", errors="replace"))
+        existing = shutil.which(command)
+        if wrapper.is_symlink() or (wrapper.exists() and not owned):
+            return True
+        return bool(existing and Path(existing).absolute() != wrapper.absolute() and not owned)
+
+    if generated and command_conflict(name):
+        alias = "mgoa-" + name
+        if command_conflict(alias):
+            raise PackageError(f"Both '{name}' and '{alias}' are already used by other programs")
+        commands = {alias: commands[name]}
+        warnings.append(f"'{name}' already belongs to another program; using '{alias}' instead.")
+    for command in commands:
+        if command_conflict(command):
+            raise PackageError(f"Command '{command}' already exists: refusing to overwrite or shadow it")
     if destination.exists():
         shutil.rmtree(destination)
     _copy_package(source, destination)
@@ -733,10 +750,11 @@ def install_app(spec, registry_url=None, system=False):
     for command, relative in commands.items():
         wrapper = bin_root / command
         entry_path = destination / relative
-        script = (
-            "#!/bin/sh\n"
-            f"exec {shlex.quote(runtime)} run {shlex.quote(str(entry_path))} \"$@\"\n"
+        invocation = (
+            f"package-cli {shlex.quote(str(entry_path))} {shlex.quote(command)} --" if generated
+            else f"run {shlex.quote(str(entry_path))}"
         )
+        script = "#!/bin/sh\n" + f"exec {shlex.quote(runtime)} {invocation} \"$@\"\n"
         temporary = wrapper.with_name(wrapper.name + ".mgoa-tmp")
         temporary.write_text(script, encoding="utf-8")
         temporary.chmod(0o755)
@@ -752,6 +770,7 @@ def install_app(spec, registry_url=None, system=False):
         "name": name, "version": version, "scope": "system" if system else "user",
         "commands": {command: str(bin_root / command) for command in commands},
         "entries": commands,
+        "kind": "library-cli" if generated else "application",
     }
     if desktop_path is not None:
         desktop_path.parent.mkdir(parents=True, exist_ok=True)
@@ -766,6 +785,31 @@ def install_app(spec, registry_url=None, system=False):
     )
     return {"name": name, "version": version, "commands": sorted(commands), "wrappers": wrappers,
             "desktop": str(desktop_path) if desktop_path else None, "warnings": warnings}
+
+
+def expose_project_packages(project_directory=".", names=None):
+    """Register existing project dependencies as independent global commands."""
+    project = Path(project_directory).resolve()
+    lock = _read_lock(project / LOCKFILE).get("dependencies", {})
+    available = sorted(lock)
+    selected = list(dict.fromkeys(names)) if names else available
+    if not selected:
+        raise PackageError("No packages found in this project; run mgoa add first")
+    results, failures = [], []
+    package_root = (project / ".memingo" / "packages").resolve()
+    for name in selected:
+        try:
+            _validate_package_name(name)
+            record = lock.get(name)
+            source = (package_root / name).resolve()
+            if not isinstance(record, dict) or package_root not in source.parents or not source.is_dir():
+                raise PackageError(f"Package '{name}' is not installed in the project")
+            if record.get("sha256") and _package_digest(source) != record["sha256"]:
+                raise PackageError(f"Package '{name}' has changed; reinstall it before exposing")
+            results.append(install_app(str(source)))
+        except (OSError, ValueError, PackageError) as exc:
+            failures.append({"name": name, "error": str(exc)})
+    return results, failures
 
 
 def list_apps(system=False):
