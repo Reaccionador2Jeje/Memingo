@@ -115,7 +115,7 @@ class AppManagerTests(unittest.TestCase):
         self.assertEqual(before["sha256"], after["sha256"])
         self.assertTrue(desktop.is_file())
         self.assertIn("usage: mingoterm", self.command("mingoterm", "--help"))
-        (self.store / "mingoterm/0.1.0/main.mgo").write_text("spill 999")
+        (self.store / "mingoterm" / after["version"] / "main.mgo").write_text("spill 999")
         self.assertFalse(doctor_apps(["mingoterm"])["healthy"])
         self.assertEqual(repair_apps(["mingoterm"])[0]["status"], "error")
 

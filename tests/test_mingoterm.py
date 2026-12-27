@@ -13,7 +13,7 @@ from unittest.mock import patch
 from memingo.__main__ import main
 from memingo.interpreter import execute, RuntimeErrorMemingo
 from memingo.mgoa import install_app, remove_app, list_apps, publish_package, add_package
-from memingo.terminal import normalize_options, load_settings, save_settings, resolve_shell
+from memingo.terminal import normalize_options, load_settings, save_settings, resolve_shell, theme_palette, THEMES, validate_workspace
 
 PACKAGE = Path(__file__).resolve().parents[1] / "packages" / "mingoterm"
 
@@ -25,6 +25,8 @@ class MingoTermTests(unittest.TestCase):
             profile, args = launch.call_args.args
             self.assertEqual(profile["title"], "MingoTerm")
             self.assertEqual(profile["scrollback"], 12000)
+            self.assertEqual(profile["theme"], "Midnight")
+            self.assertTrue(profile["sidebar"])
             self.assertEqual(args, ["--shell", "/bin/bash"])
         self.assertEqual(main(["check", str(PACKAGE)]), 0)
 
@@ -37,6 +39,46 @@ class MingoTermTests(unittest.TestCase):
             self.assertEqual(url, mgoa.CURATED_RAW_INDEX)
             self.assertIn("mingoterm", packages)
             self.assertTrue(approved)
+
+    def test_approved_release_uses_newer_curated_snapshot(self):
+        from memingo import mgoa
+        def catalog(version):
+            return {"approved": {"packages": {"mingoterm": {"latest": version}}}}
+        with patch("memingo.mgoa._load_registry", side_effect=[catalog("0.1.0"), catalog("0.2.0")]):
+            url, packages, _ = mgoa._catalog(mgoa.DEFAULT_REGISTRY, "mingoterm")
+            self.assertEqual(url, mgoa.CURATED_RAW_INDEX)
+            self.assertEqual(packages["mingoterm"]["latest"], "0.2.0")
+        with patch("memingo.mgoa._load_registry", side_effect=[catalog("0.3.0"), catalog("0.2.0")]):
+            url, packages, _ = mgoa._catalog(mgoa.DEFAULT_REGISTRY, "mingoterm")
+            self.assertEqual(url, mgoa.DEFAULT_REGISTRY)
+            self.assertEqual(packages["mingoterm"]["latest"], "0.3.0")
+
+    def test_theme_palettes_preferences_and_workspace_validation(self):
+        self.assertEqual(len(THEMES), 10)
+        for name in THEMES:
+            fg, bg, colors = theme_palette(name)
+            self.assertNotEqual(fg, bg)
+            self.assertEqual(len(colors), 16)
+            self.assertTrue(all(len(c) == 7 and c.startswith("#") for c in (fg, bg, *colors)))
+        with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"XDG_CONFIG_HOME": td}):
+            prefs = normalize_options({"id": "test-prefs", "theme": "Amber", "sidebar": False,
+                                       "cursor": "Underline", "bookmarks": [td, td, "relative"]})
+            save_settings(prefs)
+            restored = load_settings(normalize_options({"id": "test-prefs"}))
+            self.assertEqual(restored["bookmarks"], [td])
+            self.assertFalse(restored["sidebar"])
+            self.assertEqual(restored["cursor"], "Underline")
+            node = {"type": "terminal", "cwd": td, "command": "never saved"}
+            events = {"version": 1, "active": 200, "tabs": [{"name": "Work", "layout": {
+                "type": "split", "orientation": "horizontal", "ratio": 20,
+                "first": node, "second": {"type": "terminal", "cwd": td + "/missing"}}}]}
+            clean = validate_workspace(events, td)
+            self.assertEqual(clean["active"], 0)
+            self.assertEqual(clean["tabs"][0]["layout"]["ratio"], .5)
+            self.assertEqual(clean["tabs"][0]["layout"]["first"], {"type": "terminal", "cwd": td})
+            self.assertEqual(clean["tabs"][0]["layout"]["second"]["cwd"], td)
+            with self.assertRaises(ValueError):
+                validate_workspace({"version": 1, "tabs": [{"layout": {"type": "command", "command": "bad"}}]}, td)
 
     def test_local_relative_import_is_confined_to_project(self):
         with tempfile.TemporaryDirectory() as td:
@@ -154,6 +196,41 @@ class MingoTermTests(unittest.TestCase):
                 app.split(Gtk.Orientation.HORIZONTAL)
                 self.assertEqual(len(app.panes), 3)
                 self.assertTrue(all(info["alive"] for info in app.panes.values()))
+                app.set_theme("Amber")
+                self.assertEqual(app.settings["theme"], "Amber")
+                app.toggle_sidebar()
+                self.assertFalse(app.sidebar.get_visible())
+                app.toggle_sidebar()
+                self.assertTrue(app.sidebar.get_visible())
+                app.rename_tab("Build")
+                self.assertEqual(app.tab_names[app.panes[app.active()]["page"]], "Build")
+                app.add_bookmark()
+                self.assertIn(td, app.settings["bookmarks"])
+                app.save_workspace()
+                saved = app.snapshot_workspace()
+                self.assertEqual(len(saved["tabs"]), 2)
+                self.assertEqual(saved["tabs"][1]["layout"]["type"], "split")
+                self.assertEqual(saved["tabs"][1]["name"], "Build")
+                app.restore_workspace()
+                self.assertEqual(app.notebook.get_n_pages(), 4)
+                self.assertEqual(len(app.panes), 6)
+                self.assertTrue(all(info["alive"] for info in app.panes.values()))
+                app.show_search()
+                self.assertTrue(app.searchbar.get_visible())
+                app.hide_search()
+                self.assertFalse(app.searchbar.get_visible())
+                while Gtk.events_pending():
+                    Gtk.main_iteration()
+                # Optional screenshot from the real Linux GTK job.
+                output = os.environ.get("MINGOTERM_SCREENSHOT")
+                if output:
+                    app.window.present()
+                    while Gtk.events_pending():
+                        Gtk.main_iteration()
+                    area = app.window.get_window()
+                    pixbuf = Gdk.pixbuf_get_from_window(area, 0, 0, area.get_width(), area.get_height())
+                    if pixbuf:
+                        pixbuf.savev(output, "png", [], [])
             finally:
                 app.window.destroy()
 

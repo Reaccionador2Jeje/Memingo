@@ -282,10 +282,25 @@ def _catalog(registry_url=None, name=None):
             raise
         url = CURATED_RAW_INDEX
         packages, approved = _registry_packages(_load_registry(url))
-    if name and name not in packages and url == DEFAULT_REGISTRY:
-        mirror, mirror_approved = _registry_packages(_load_registry(CURATED_RAW_INDEX))
-        if name in mirror:
-            return CURATED_RAW_INDEX, mirror, mirror_approved
+    if name and url == DEFAULT_REGISTRY:
+        primary = packages.get(name)
+        # The account API can lag the curated catalog after a release. For
+        # approved packages, prefer the newest stable version; a mirror outage
+        # must not break an existing primary-registry package.
+        if primary is None or (isinstance(primary, dict) and primary.get("approved", approved) is True):
+            try:
+                mirror, mirror_approved = _registry_packages(_load_registry(CURATED_RAW_INDEX))
+            except PackageError:
+                if primary is None:
+                    raise
+            else:
+                candidate = mirror.get(name)
+                if isinstance(candidate, dict) and candidate.get("approved", mirror_approved) is True:
+                    current, latest = (primary or {}).get("latest"), candidate.get("latest")
+                    stable = lambda value: tuple(map(int, value.split("."))) if isinstance(value, str) and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value) else None
+                    a, b = stable(current), stable(latest)
+                    if primary is None or current == latest or (a is not None and b is not None and b > a):
+                        return CURATED_RAW_INDEX, mirror, mirror_approved
     return url, packages, approved
 
 

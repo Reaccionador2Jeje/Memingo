@@ -282,6 +282,19 @@ def upgrade_apps(names=None, registry_url=None, system=False):
                                 "status": "skipped", "message": "Not a verified registry installation; install explicitly to switch source"})
                 continue
             requested = registry_url or source.get("registry") or DEFAULT_REGISTRY
+            if registry_url is None and requested == DEFAULT_REGISTRY and record.get("approved") is True:
+                try:
+                    if CURATED_RAW_INDEX not in catalogs:
+                        catalogs[CURATED_RAW_INDEX] = _catalog_snapshot(CURATED_RAW_INDEX)
+                    _, mirror, mirror_approved = catalogs[CURATED_RAW_INDEX]
+                    candidate = mirror.get(name, {})
+                    if (candidate.get("approved", mirror_approved) is True
+                            and _version_order(candidate.get("latest", "")) is not None
+                            and _version_order(record["version"]) is not None
+                            and _version_order(candidate["latest"]) >= _version_order(record["version"])):
+                        requested = CURATED_RAW_INDEX
+                except (PackageError, TypeError, ValueError):
+                    pass
             if requested not in catalogs:
                 catalogs[requested] = _catalog_snapshot(requested)
             url, catalog, approved_default = catalogs[requested]

@@ -37,4 +37,13 @@ jobs:
       - name: Probe real VTE library
         run: /usr/bin/python3 memingo/terminal.py --probe
       - name: Exercise native terminal under virtual display
+        env:
+          MINGOTERM_SCREENSHOT: ${{ runner.temp }}/mingoterm.png
         run: xvfb-run -a /usr/bin/python3 -m unittest discover -s tests -p test_mingoterm.py -v
+      - name: Save native interface screenshot
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mingoterm-interface
+          path: ${{ runner.temp }}/mingoterm.png
+          if-no-files-found: warn
