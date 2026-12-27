@@ -71,6 +71,7 @@ class PackageCommandTests(unittest.TestCase):
         self.assertEqual(mgoa_main(["expose", "--all", "--project", str(self.project)]), 0)
         self.assertEqual(self.run_command("mathkit", "factorial", "5").stdout.strip(), "120")
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Full catalog includes the GTK Linux application")
     def test_all_curated_packages_expose_command_and_library_help(self):
         for package in sorted(PACKAGES.iterdir()):
             if package.is_dir() and (package / "package.toml").is_file():

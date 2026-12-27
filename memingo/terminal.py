@@ -514,6 +514,13 @@ def main(argv=None):
     parser.add_argument("--settings", default="{}")
     parser.add_argument("app_args", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
+    # Help and argument errors must work without GTK or a graphical session.
+    if not args.probe:
+        application = argparse.ArgumentParser(prog="mingoterm")
+        application.add_argument("--working-directory", "-d")
+        application.add_argument("--shell")
+        app_args = args.app_args[1:] if args.app_args[:1] == ["--"] else args.app_args
+        parsed = application.parse_args(app_args)
     try:
         Gtk, Gdk, GLib, Vte, Pango = _gtk()
     except (ImportError, ValueError) as exc:
@@ -521,11 +528,6 @@ def main(argv=None):
         return 1
     if args.probe:
         return 0
-    application = argparse.ArgumentParser(prog="mingoterm")
-    application.add_argument("--working-directory", "-d")
-    application.add_argument("--shell")
-    app_args = args.app_args[1:] if args.app_args[:1] == ["--"] else args.app_args
-    parsed = application.parse_args(app_args)
     try:
         ready, _ = Gtk.init_check([])
         if not ready:

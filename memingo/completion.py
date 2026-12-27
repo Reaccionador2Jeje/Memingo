@@ -4,7 +4,7 @@ MEMINGO_COMMANDS = (
 )
 
 MGOA_COMMANDS = (
-    "login logout whoami search info list add expose install install-app update update-app remove remove-app apps publish completion",
+    "login logout whoami search info list add expose install install-app update update-app upgrade repair doctor remove remove-app apps publish completion",
 )
 
 

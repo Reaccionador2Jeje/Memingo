@@ -1,5 +1,6 @@
 import sys
 import base64
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -44,7 +45,7 @@ class ResolvedPackage:
 
 
 def _validate_package_name(name, kind="package name"):
-    if not isinstance(name, str) or not _NAME_PATTERN.match(name):
+    if not isinstance(name, str) or not _NAME_PATTERN.fullmatch(name):
         raise PackageError(
             f"Invalid {kind} '{name}'. Use letters, digits, dots, dashes or underscores."
         )
@@ -52,7 +53,7 @@ def _validate_package_name(name, kind="package name"):
 
 
 def _validate_version(version):
-    if not isinstance(version, str) or not _VERSION_PATTERN.match(version):
+    if not isinstance(version, str) or not _VERSION_PATTERN.fullmatch(version):
         raise PackageError(
             f"Invalid package version '{version}'. Use a version such as 1.2.3 or 1.2.3-beta.1."
         )
@@ -375,6 +376,12 @@ def resolve_package(spec, registry_url=None):
         return _resolve_archive_url(package_name)
 
     registry_url, packages, approved_registry = _catalog(registry_url, package_name)
+    return _resolve_catalog_release(package_name, requested, registry_url, packages, approved_registry)
+
+
+def _resolve_catalog_release(package_name, requested, registry_url, packages, approved_registry):
+    """Resolve a release against a single already-loaded catalog snapshot."""
+    _validate_package_name(package_name)
     if package_name not in packages:
         raise PackageError(f"Package '{package_name}' is not available in {registry_url}")
     package_record = packages[package_name]
@@ -397,6 +404,7 @@ def resolve_package(spec, registry_url=None):
         raise PackageError(f"Package '{package_name}@{requested}' has an invalid release record")
     release = dict(release)
     release["_resolved_version"] = requested
+    release["_resolved_name"] = package_name
     if "executables" not in release and isinstance(package_record.get("executables"), dict):
         release["executables"] = package_record["executables"]
     archive_url = release.get("archive")
@@ -625,10 +633,56 @@ def _app_install_paths(system=False):
     return data_home / "mgoa/apps", bin_home
 
 
+@contextmanager
+def _app_lock(data_root):
+    import fcntl
+    data_root.mkdir(parents=True, exist_ok=True)
+    lock_file = data_root / ".mgoa-install.lock"
+    fd = os.open(lock_file, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    with os.fdopen(fd, "rb") as stream:
+        fcntl.flock(stream, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(stream, fcntl.LOCK_UN)
+
+
+def _atomic_file(path, content, mode=0o644):
+    """Write a launcher or metadata file atomically in its own directory."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp_name = tempfile.mkstemp(prefix=".mgoa-", dir=path.parent)
+    temporary = Path(temp_name)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(content)
+        temporary.chmod(mode)
+        temporary.replace(path)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+
+
+def _owned_launcher(wrapper, package_root, previous):
+    if wrapper.is_symlink() or not wrapper.is_file():
+        return False
+    if wrapper.name not in previous.get("commands", {}):
+        return False
+    content = wrapper.read_text(encoding="utf-8", errors="replace")
+    return content.startswith("#!/bin/sh\n") and str(package_root) in content
+
+
 def install_app(spec, registry_url=None, system=False):
     """Install declared commands or generate a CLI for a library package."""
+    return _install_resolved_app(resolve_package(spec, registry_url), system)
+
+
+def _install_resolved_app(resolved, system=False):
     data_root, bin_root = _app_install_paths(system)
-    resolved = resolve_package(spec, registry_url)
+    with _app_lock(data_root):
+        return _install_resolved_app_locked(resolved, system, data_root, bin_root)
+
+
+def _install_resolved_app_locked(resolved, system, data_root, bin_root):
     source = resolved.path
     manifest_path = source / MANIFEST
     if not manifest_path.is_file():
@@ -639,6 +693,9 @@ def install_app(spec, registry_url=None, system=False):
         raise PackageError("Package is missing a [package] section")
     name = _validate_package_name(package.get("name"))
     version = _validate_version(package.get("version"))
+    expected_name = (resolved.release or {}).get("_resolved_name")
+    if expected_name and name != expected_name:
+        raise PackageError(f"Package archive name mismatch: expected {expected_name}, got {name}")
     expected_version = (resolved.release or {}).get("_resolved_version")
     if expected_version and version != expected_version:
         raise PackageError(f"Package archive version mismatch: registry requested {expected_version}, archive contains {version}")
@@ -708,16 +765,25 @@ def install_app(spec, registry_url=None, system=False):
             if source.resolve() not in icon_path.parents or not icon_path.is_file() or any(c in str(icon_path) for c in "\r\n"):
                 raise PackageError("Invalid desktop icon")
             desktop_text += f"Icon={data_root / name / version / icon_path.relative_to(source.resolve())}\n"
-    destination = data_root / name / version
+    package_root = data_root / name
+    destination = package_root / version
+    if package_root.is_symlink() or destination.is_symlink():
+        raise PackageError("Refusing a symbolic link in the application store")
+    if any(p.is_symlink() for p in source.rglob("*") if not (set(p.relative_to(source).parts) & _IGNORED_PARTS)):
+        raise PackageError("Application packages may not contain symbolic links")
     bin_root.mkdir(parents=True, exist_ok=True)
     data_root.mkdir(parents=True, exist_ok=True)
-    owner_file = data_root / name / "installed.json"
+    owner_file = package_root / "installed.json"
     previous = {}
+    if owner_file.is_symlink():
+        raise PackageError("Refusing a symbolic link in the application record")
     if owner_file.is_file():
         try:
             previous = json.loads(owner_file.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            previous = {}
+        except (OSError, json.JSONDecodeError) as exc:
+            raise PackageError(f"Cannot read existing installation record: {exc}") from exc
+        if not isinstance(previous, dict) or previous.get("name") != name:
+            raise PackageError("Invalid existing installation record")
     runtime = shutil.which("memingo")
     if not runtime:
         raise PackageError("Memingo runtime not found in PATH; install Memingo first")
@@ -725,8 +791,7 @@ def install_app(spec, registry_url=None, system=False):
     # Refuse to overwrite or shadow unrelated executables.
     def command_conflict(command):
         wrapper = bin_root / command
-        owned = (command in previous.get("commands", {}) and not wrapper.is_symlink()
-                 and wrapper.is_file() and str(data_root / name) in wrapper.read_text(encoding="utf-8", errors="replace"))
+        owned = _owned_launcher(wrapper, package_root, previous)
         existing = shutil.which(command)
         if wrapper.is_symlink() or (wrapper.exists() and not owned):
             return True
@@ -741,12 +806,14 @@ def install_app(spec, registry_url=None, system=False):
     for command in commands:
         if command_conflict(command):
             raise PackageError(f"Command '{command}' already exists: refusing to overwrite or shadow it")
-    if destination.exists():
-        shutil.rmtree(destination)
-    _copy_package(source, destination)
-
+    # Stage and verify the payload before touching the currently installed
+    # version, including when repairing directly from that same version.
+    package_root.mkdir(parents=True, exist_ok=True)
+    if desktop_path is not None:
+        if desktop_path.is_symlink() or (desktop_path.exists() and previous.get("desktop") != str(desktop_path)):
+            raise PackageError(f"Desktop entry already belongs to another program: {desktop_path}")
     import shlex
-    wrappers = []
+    wrappers, commands_content, command_hashes = [], {}, {}
     for command, relative in commands.items():
         wrapper = bin_root / command
         entry_path = destination / relative
@@ -754,37 +821,85 @@ def install_app(spec, registry_url=None, system=False):
             f"package-cli {shlex.quote(str(entry_path))} {shlex.quote(command)} --" if generated
             else f"run {shlex.quote(str(entry_path))}"
         )
-        script = "#!/bin/sh\n" + f"exec {shlex.quote(runtime)} {invocation} \"$@\"\n"
-        temporary = wrapper.with_name(wrapper.name + ".mgoa-tmp")
-        temporary.write_text(script, encoding="utf-8")
-        temporary.chmod(0o755)
-        temporary.replace(wrapper)
+        script = ("#!/bin/sh\n" + f"exec {shlex.quote(runtime)} {invocation} \"$@\"\n").encode("utf-8")
+        commands_content[wrapper] = script
+        command_hashes[command] = hashlib.sha256(script).hexdigest()
         wrappers.append(str(wrapper))
 
+    # Do not trust paths read from mutable metadata: derive old launcher paths.
+    old_wrappers = []
     for old_command in set(previous.get("commands", {})) - set(commands):
         _validate_package_name(old_command, "executable command")
-        old_wrapper = bin_root / old_command
-        if old_wrapper.is_file() and not old_wrapper.is_symlink() and str(data_root / name) in old_wrapper.read_text(encoding="utf-8", errors="replace"):
-            old_wrapper.unlink()
-    record = {
-        "name": name, "version": version, "scope": "system" if system else "user",
-        "commands": {command: str(bin_root / command) for command in commands},
-        "entries": commands,
-        "kind": "library-cli" if generated else "application",
-    }
+        old = bin_root / old_command
+        if _owned_launcher(old, package_root, previous):
+            old_wrappers.append(old)
+    old_desktop = None
+    canonical_desktop = (Path("/usr/local/share/applications") if system else data_root.parent.parent / "applications") / ("mgoa-" + name + ".desktop")
+    if previous.get("desktop") == str(canonical_desktop) and desktop_path is None:
+        if canonical_desktop.is_file() and not canonical_desktop.is_symlink():
+            old_desktop = canonical_desktop
+
+    written_paths = [*commands_content, *old_wrappers, owner_file]
     if desktop_path is not None:
-        desktop_path.parent.mkdir(parents=True, exist_ok=True)
-        desktop_path.write_text(desktop_text, encoding="utf-8")
-        record["desktop"] = str(desktop_path)
-    elif previous.get("desktop"):
-        old = Path(previous["desktop"])
-        if old.name == "mgoa-" + name + ".desktop" and old.is_file() and not old.is_symlink():
-            old.unlink()
-    (data_root / name / "installed.json").write_text(
-        json.dumps(record, indent=2) + "\n", encoding="utf-8"
-    )
+        written_paths.append(desktop_path)
+    if old_desktop is not None:
+        written_paths.append(old_desktop)
+    snapshots = {}
+    for path in written_paths:
+        if path.is_symlink() or (path.exists() and not path.is_file()):
+            raise PackageError(f"Unsafe installation target: {path}")
+        snapshots[path] = (path.read_bytes(), path.stat().st_mode & 0o777) if path.is_file() else None
+
+    with tempfile.TemporaryDirectory(prefix=".mgoa-stage-", dir=package_root) as temp:
+        staging = Path(temp) / "payload"
+        backup = Path(temp) / "previous"
+        _copy_package(source, staging)
+        payload_sha = _package_digest(staging)
+        record = {
+            "name": name, "version": version, "scope": "system" if system else "user",
+            "commands": {command: str(bin_root / command) for command in commands},
+            "entries": commands, "kind": "library-cli" if generated else "application",
+            "source": resolved.source or {}, "approved": bool(resolved.approved),
+            "sha256": payload_sha, "archive_sha256": resolved.archive_sha256,
+            "launcher_sha256": command_hashes, "runtime": runtime,
+            "installed_at": datetime.now(timezone.utc).isoformat(),
+        }
+        if desktop_path is not None:
+            record["desktop"] = str(desktop_path)
+            record["desktop_sha256"] = hashlib.sha256(desktop_text.encode("utf-8")).hexdigest()
+        displaced = False
+        switched = False
+        try:
+            if destination.exists():
+                destination.rename(backup)
+                displaced = True
+            staging.rename(destination)
+            switched = True
+            for path, content in commands_content.items():
+                _atomic_file(path, content, 0o755)
+            for old in old_wrappers:
+                old.unlink()
+            if desktop_path is not None:
+                _atomic_file(desktop_path, desktop_text.encode("utf-8"))
+            if old_desktop is not None:
+                old_desktop.unlink()
+            _atomic_file(owner_file, (json.dumps(record, indent=2) + "\n").encode("utf-8"))
+        except (OSError, ValueError) as exc:
+            # Roll back the payload and the exact launcher files we touched.
+            if switched and destination.exists():
+                shutil.rmtree(destination)
+            if displaced:
+                backup.rename(destination)
+            for path, snapshot in snapshots.items():
+                if snapshot is None:
+                    if path.is_file() and not path.is_symlink():
+                        path.unlink()
+                else:
+                    _atomic_file(path, snapshot[0], snapshot[1])
+            raise PackageError(f"Installation rolled back: {exc}") from exc
     return {"name": name, "version": version, "commands": sorted(commands), "wrappers": wrappers,
-            "desktop": str(desktop_path) if desktop_path else None, "warnings": warnings}
+            "desktop": str(desktop_path) if desktop_path else None, "warnings": warnings,
+            "source": record["source"], "approved": record["approved"], "kind": record["kind"]}
 
 
 def expose_project_packages(project_directory=".", names=None):
@@ -806,7 +921,14 @@ def expose_project_packages(project_directory=".", names=None):
                 raise PackageError(f"Package '{name}' is not installed in the project")
             if record.get("sha256") and _package_digest(source) != record["sha256"]:
                 raise PackageError(f"Package '{name}' has changed; reinstall it before exposing")
-            results.append(install_app(str(source)))
+            provenance = {key: record[key] for key in ("source", "registry", "url", "path") if key in record}
+            if provenance.get("source") == "local" and provenance.get("path"):
+                provenance["path"] = str((project / provenance["path"]).resolve())
+            results.append(_install_resolved_app(ResolvedPackage(
+                path=source, archive_sha256=record.get("archive_sha256", ""),
+                release={"_resolved_name": name, "_resolved_version": record["version"]},
+                source=provenance, approved=record.get("approved") is True,
+            )))
         except (OSError, ValueError, PackageError) as exc:
             failures.append({"name": name, "error": str(exc)})
     return results, failures
@@ -830,22 +952,28 @@ def list_apps(system=False):
 def remove_app(name, system=False):
     name = _validate_package_name(name)
     data_root, bin_root = _app_install_paths(system)
+    with _app_lock(data_root):
+        return _remove_app_locked(name, system, data_root, bin_root)
+
+
+def _remove_app_locked(name, system, data_root, bin_root):
     package_root = data_root / name
     record_path = package_root / "installed.json"
+    if package_root.is_symlink() or record_path.is_symlink():
+        raise PackageError("Refusing a symbolic link in the application store")
     if not record_path.is_file():
         raise PackageError(f"Standalone application '{name}' is not installed in this scope")
     try:
         record = json.loads(record_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise PackageError(f"Cannot read installation record for '{name}': {error}")
+    if not isinstance(record, dict) or record.get("name") != name:
+        raise PackageError("Invalid application record")
     for command in record.get("commands", {}):
         _validate_package_name(command, "executable command")
         wrapper = bin_root / command
-        # Only remove the exact launcher path MGOA owns in this installation scope.
-        if wrapper.is_file() and not wrapper.is_symlink():
-            content = wrapper.read_text(encoding="utf-8", errors="replace")
-            if content.startswith("#!/bin/sh\n") and str(package_root) in content:
-                wrapper.unlink()
+        if _owned_launcher(wrapper, package_root, record):
+            wrapper.unlink()
     if record.get("desktop"):
         desktop_root = Path("/usr/local/share/applications") if system else data_root.parent.parent / "applications"
         desktop_path = desktop_root / ("mgoa-" + name + ".desktop")

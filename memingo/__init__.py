@@ -1,4 +1,4 @@
-__version__ = "1.0.0-alpha.1"
+__version__ = "1.0.0-alpha.2"
 
 from .interpreter import Interpreter, execute
 from .lexer import LexerError
@@ -13,3 +13,4 @@ __all__ = [
     "add_dependency", "init_project", "install_dependencies", "remove_dependency",
     "add_package", "install_package", "install_project", "publish_package", "remove_package", "search_registry",
 ]
+

@@ -108,6 +108,32 @@ class MingoTermTests(unittest.TestCase):
                 self.assertFalse(desktop.exists())
                 self.assertFalse(Path(icon).exists())
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux installer")
+    def test_real_installer_and_registered_mingoterm_command(self):
+        # Reproduce a fresh user install, with an unrelated current directory.
+        # The --help path traverses the actual Memingo import and native bridge
+        # but requires neither a display nor installed GTK libraries.
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            bin_dir, data = root / "bin", root / "data"
+            env = {**os.environ, "HOME": td, "XDG_DATA_HOME": str(data),
+                   "MEMINGO_INSTALL_DIR": str(data / "memingo"),
+                   "MEMINGO_BIN_DIR": str(bin_dir), "MGOA_BIN_DIR": str(bin_dir),
+                   "MEMINGO_PYTHON": sys.executable, "PATH": str(bin_dir) + os.pathsep + os.environ.get("PATH", "")}
+            env.pop("PYTHONPATH", None)
+            installed = subprocess.run(["sh", str(PACKAGE.parents[1] / "scripts/install.sh")],
+                                       cwd=root, env=env, capture_output=True, text=True, timeout=30)
+            self.assertEqual(installed.returncode, 0, installed.stderr)
+            result = subprocess.run([str(bin_dir / "mgoa"), "install-app", str(PACKAGE)],
+                                    cwd=root, env=env, capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            launch = subprocess.run([str(bin_dir / "mingoterm"), "--help"], cwd=root,
+                                    env=env, capture_output=True, text=True, timeout=30)
+            self.assertEqual(launch.returncode, 0, launch.stderr)
+            self.assertIn("usage: mingoterm", launch.stdout)
+            self.assertIn("--working-directory", launch.stdout)
+            self.assertTrue((data / "applications/mgoa-mingoterm.desktop").is_file())
+
     @unittest.skipUnless(sys.platform.startswith("linux"), "GTK terminal backend")
     def test_native_window_when_display_and_vte_are_available(self):
         try:

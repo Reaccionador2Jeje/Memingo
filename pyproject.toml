@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "memingo-lang"
-version = "1.0.0a1"
+version = "1.0.0a2"
 description = "Memingo, a meme-inspired programming language"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -17,3 +17,4 @@ mgoa = "memingo.mgoa_cli:main"
 
 [tool.setuptools.packages.find]
 include = ["memingo*"]
+

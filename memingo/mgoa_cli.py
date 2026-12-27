@@ -1,4 +1,5 @@
 import argparse
+import json
 import os
 import sys
 
@@ -8,12 +9,31 @@ from .cli import (
     tip, command_header, CYAN, GREEN, YELLOW,
 )
 from .completion import mgoa_completion
+from .app_manager import doctor_apps, install_catalog, repair_apps, upgrade_apps
 from .auth import AuthError, login as atdev_login, logout as atdev_logout, user_info
 from .mgoa import (
     PackageError, add_package, install_project, list_installed, package_info,
     publish_package, publish_to_atdev, publish_to_mirror, remove_package, search_registry,
     install_app, list_apps, remove_app, audit_project, restore_offline, expose_project_packages,
 )
+
+
+def _show_batch(results):
+    if not results:
+        info("No installed applications to process")
+        return 0
+    table(["package", "version", "status", "commands"], [
+        [row["name"], row["version"], row["status"], ", ".join(row.get("commands", []))]
+        for row in results
+    ])
+    for row in results:
+        if row.get("message"):
+            (error if row["status"] == "error" else info)(f"{row['name']}: {row['message']}")
+        for warning in row.get("warnings", []):
+            info(f"{row['name']}: {warning}")
+    failures = sum(row["status"] == "error" for row in results)
+    success(f"{len(results) - failures} package(s) processed; {failures} error(s)")
+    return 1 if failures else 0
 
 
 def main(argv=None):
@@ -57,6 +77,7 @@ def main(argv=None):
     install_parser.add_argument("--registry", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
 
     install_parser.add_argument("--offline", action="store_true", help="Restore locked dependencies from local cache")
+    install_parser.add_argument("--all", action="store_true", help="Install all approved catalog packages as commands")
     audit_parser = subparsers.add_parser("audit", help="Check installed package integrity")
     audit_parser.add_argument("--project", default=".")
     restore_parser = subparsers.add_parser("restore", help="Restore verified packages from cache")
@@ -94,6 +115,24 @@ def main(argv=None):
     apps_parser = subparsers.add_parser("apps", help="List standalone applications installed by MGOA")
     apps_parser.add_argument("--system", action="store_true")
 
+    apps_parser.add_argument("--json", action="store_true", help="Machine-readable installation records")
+
+    upgrade_parser = subparsers.add_parser("upgrade", help="Upgrade installed registry commands")
+    upgrade_parser.add_argument("names", nargs="*", help="Installed package names")
+    upgrade_parser.add_argument("--all", action="store_true", help="Upgrade all registry applications")
+    upgrade_parser.add_argument("--system", action="store_true")
+    upgrade_parser.add_argument("--registry", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+
+    repair_parser = subparsers.add_parser("repair", help="Rebuild missing launchers and desktop entries offline")
+    repair_parser.add_argument("names", nargs="*", help="Installed package names")
+    repair_parser.add_argument("--all", action="store_true", help="Repair every installed application")
+    repair_parser.add_argument("--system", action="store_true")
+
+    doctor_parser = subparsers.add_parser("doctor", help="Diagnose installed command paths, checksums and desktop entries")
+    doctor_parser.add_argument("names", nargs="*", help="Installed package names; omit to inspect all")
+    doctor_parser.add_argument("--system", action="store_true")
+    doctor_parser.add_argument("--json", action="store_true", help="Machine-readable diagnosis")
+
     login_parser = subparsers.add_parser("login", help="Sign in with your AtDev Accounts")
     login_parser.add_argument("--no-browser", action="store_true", help="Print the sign-in URL instead of opening a browser")
     subparsers.add_parser("logout", help="Sign out from AtDev Accounts on this device")
@@ -105,7 +144,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     try:
-        if args.command not in {None, "completion"}:
+        if args.command not in {None, "completion"} and not getattr(args, "json", False):
             command_header("mgoa", args.command)
         if args.command is None:
             banner(__version__, "MEMINGO PACKAGE MANAGER")
@@ -122,6 +161,10 @@ def main(argv=None):
                 "mgoa add <package>      Install a library and its command",
                 "mgoa expose --all      Register commands from existing project packages",
                 "mgoa install <package>  Install package commands globally",
+                "mgoa install --all      Install all approved catalog commands",
+                "mgoa upgrade --all      Upgrade registry applications",
+                "mgoa doctor             Diagnose installed applications",
+                "mgoa repair --all       Restore command launchers offline",
                 "mgoa install            Install project dependencies",
                 "mgoa list               Inspect installed dependencies",
                 "mgoa publish <dir>      Publish a package to AtDev Accounts",
@@ -231,14 +274,43 @@ def main(argv=None):
             return 0
         if args.command == "apps":
             applications = list_apps(system=args.system)
+            if args.json:
+                print(json.dumps(applications, ensure_ascii=False, indent=2))
+                return 0
             if not applications:
                 info("No standalone applications installed")
                 return 0
-            table(["package", "version", "commands"], [
-                [item.get("name", "?"), item.get("version", "?"), ", ".join(item.get("commands", {}).keys())]
+            table(["package", "version", "type", "commands"], [
+                [item.get("name", "?"), item.get("version", "?"), item.get("kind", "application"), ", ".join(item.get("commands", {}).keys())]
                 for item in applications
             ])
             return 0
+        if args.command == "doctor":
+            report = doctor_apps(args.names or None, args.system)
+            if args.json:
+                print(json.dumps(report, ensure_ascii=False, indent=2))
+            else:
+                heading("MGOA application diagnostics")
+                key_value([("Runtime", report["runtime"] or "missing"), ("Commands", report["bin"]), ("Store", report["store"])])
+                for issue in report["issues"]:
+                    error(issue)
+                table(["package", "version", "status", "commands"], [
+                    [p["name"], p["version"], p["status"], ", ".join(p["commands"])]
+                    for p in report["packages"]
+                ])
+                for package in report["packages"]:
+                    for issue in package["issues"]:
+                        error(f"{package['name']}: {issue}")
+                    for note in package["notes"]:
+                        info(f"{package['name']}: {note}")
+            return 0 if report["healthy"] else 1
+        if args.command in {"upgrade", "repair"}:
+            if bool(args.names) == args.all:
+                raise PackageError(f"Use mgoa {args.command} --all or provide package names, not both")
+            names = None if args.all else args.names
+            results = (upgrade_apps(names, args.registry, args.system) if args.command == "upgrade"
+                       else repair_apps(names, args.system))
+            return _show_batch(results)
         if args.command in {"add", "expose"}:
             if args.command == "add":
                 installed = add_package(args.project, args.spec, args.registry)
@@ -272,12 +344,16 @@ def main(argv=None):
             table(["package", "integrity"], [[r["name"], r["status"]] for r in results])
             return 1 if any(r["status"] != "ok" for r in results) else 0
         if args.command == "restore" or (args.command == "install" and args.offline):
-            if args.command == "install" and (args.spec or args.system):
+            if args.command == "install" and (args.spec or args.system or args.all):
                 raise PackageError("--offline is only supported for project dependencies")
             restored = restore_offline(args.project)
             success(f"{len(restored)} package(s) restored from cache")
             return 0
         if args.command == "install":
+            if args.all:
+                if args.spec:
+                    raise PackageError("Use --all or a package name, not both")
+                return _show_batch(install_catalog(args.registry, args.system))
             if args.spec:
                 installed = install_app(args.spec, args.registry, system=args.system)
                 heading("Application installed", f"{installed['name']}@{installed['version']}")

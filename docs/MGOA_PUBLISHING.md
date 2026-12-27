@@ -173,7 +173,7 @@ mgoa apps
 mgoa remove-app hello-command
 ```
 
-This is distinct from `mgoa add`, which installs a library into the current project's `.memingo/packages/`. A package without an `[executables]` table remains a project dependency, not a terminal command. MGOA refuses to overwrite an existing command that it does not already own.
+By default, `mgoa add` installs a library into the current project's `.memingo/packages/` and exposes its global command. Use `--project-only` to keep dependencies private. A package without an `[executables]` table gets an automatically generated command for its public rituals. MGOA refuses to overwrite an existing command that it does not already own.
 
 
 ## Native graphical applications on Linux
@@ -272,3 +272,42 @@ directory. Runtime-created command wrappers are installed on Linux and
 macOS; on Windows project dependency installation remains available.
 Only packages declaring a graphical desktop entry appear in the desktop
 application menu.
+
+## Install, diagnose and repair the approved catalog
+
+On Linux and macOS, install the Memingo 1.0 runtime first (the official
+installer selects the `v1-runtime` branch). MingoTerm requires the Linux
+GTK/VTE backend and Memingo 1.0's local module imports. If an older runtime
+reports `Invalid package name './main.mgo'`, update the runtime and reinstall
+the application:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Reaccionador2Jeje/Memingo/main/install.sh -o /tmp/memingo-install.sh
+sh /tmp/memingo-install.sh
+export PATH="$HOME/.local/bin:$PATH"
+hash -r
+mgoa install-app mingoterm
+mingoterm --help
+```
+
+The following commands manage standalone applications and library commands
+without changing project dependencies:
+
+```sh
+mgoa install --all     # approved catalog only; verify SHA-256
+mgoa apps --json       # installation records
+mgoa doctor            # paths, permissions, checksums and menu integration
+mgoa repair --all      # recreate launchers and menu entries from local payloads
+mgoa upgrade --all     # update registry packages, preserving local/URL installs
+```
+
+Use a package name instead of `--all` for targeted repair/upgrade, and
+`mgoa doctor mingoterm --json` for machine-readable diagnostics. The full
+catalog includes Linux-only MingoTerm; on other platforms install compatible
+packages individually. Repair works offline and refuses payloads whose recorded
+checksum no longer matches; reinstall those from their trusted source. Legacy
+installations without provenance can be adopted by `mgoa install --all` if
+their payload matches the approved version, or explicitly reinstalled by name.
+Updates stage the new package and restore the previous version on a write
+failure. Graphical dependencies are reported rather than automatically
+installed with administrative privileges.
