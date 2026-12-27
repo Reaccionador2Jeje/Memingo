@@ -523,6 +523,7 @@ ritual doctor() {
 ritual show_doctor() { ui.logs.set(doctor()); message("Host and QEMU diagnostics updated.") }
 
 ritual tick() {
+    check_downloads()
     vibe p = selected_profile()
     when p != ghost && host.exists(vm_socket(p)) {
         vibe reply = qmp(vm_socket(p),"query-status",{})
@@ -533,6 +534,7 @@ ritual tick() {
 }
 
 ritual close_manager() {
+    when headcount(keys(downloads)) > 0 { message("Wait for active installer downloads to finish before closing."); drop ghost }
     vibe count = 0
     vibe i = 0
     grind i < headcount(profiles) {
@@ -645,6 +647,48 @@ ritual eject_iso() {
     save_machine()
 }
 
+
+# Download official installer media into the managed library. No shell expansion.
+vibe download_urls = {
+    "Tiny Core Linux": "https://tinycorelinux.net/16.x/x86/release/Core-current.iso",
+    "FreeDOS": "https://www.ibiblio.org/pub/micro/pc-stuff/freedos/files/distributions/1.4/official/FD14-LiveCD.zip",
+    "Debian minimal": "https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/",
+    "Alpine Linux": "https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/x86_64/"
+}
+vibe downloads = {}
+ritual download_media() {
+    vibe url = trim(gui.prompt("Download installer","Direct HTTPS ISO URL from the OS publisher","https://"))
+    when !starts_with(url,"https://") || !ends_with(lower(url),".iso") { message("Enter a direct HTTPS ISO URL."); drop ghost }
+    vibe tool = process.which("curl")
+    when tool == "" { message("Install curl first."); drop ghost }
+    vibe id = slice(replace(uuid(),"-",""),0,12)
+    vibe path = datastore.path(id+".iso")
+    when host.exists(path) { message("Destination already exists."); drop ghost }
+    when !gui.confirm("Download installer","Download "+url+"? Check publisher and available disk space first.") { drop ghost }
+    vibe proc = process.start([tool,"--fail","--location","--proto","=https","--proto-redir","=https","--connect-timeout","20","--max-time","7200","--output",path,url],datastore.path(id+".download.log"))
+    when !proc.ok { message(proc.error); drop ghost }
+    downloads[id] = {handle:proc,path:path}
+    message("Downloading installer in background: "+path)
+}
+ritual check_downloads() {
+    vibe ids = keys(downloads)
+    vibe i = 0
+    grind i < headcount(ids) {
+        vibe id = ids[i]
+        vibe job = downloads[id]
+        when !job.handle.running() {
+            vibe code = job.handle.poll()
+            when code == 0 { message("Download complete. Select ISO at "+job.path+" after verifying publisher checksum.") } nah { message("Download failed. Do not use partial file: "+job.path) }
+            delete_key(downloads,id)
+        }
+        i = i+1
+    }
+}
+ritual show_sources() {
+    vibe name = ui.template.get()
+    when contains(keys(download_urls),name) { message(download_urls[name]); ui.logs.set(download_urls[name]) } nah { message("Use the official OS publisher download page.") }
+}
+
 ritual show_window() {
     ui.win = gui.window("MingoVM — Virtual Machine Manager",1080,720)
     ui.win.minsize(880,610)
@@ -673,6 +717,8 @@ ritual show_window() {
     catalog.label("Select your own installation ISO. ARM and RISC-V may require firmware.")
     ui.template = catalog.combo(keys(templates),"Debian minimal")
     catalog.button("Create from installation media…",install_template)
+    catalog.button("Official download source",show_sources)
+    catalog.button("Download ISO in background…",download_media)
     vibe general = tabs.add("Hardware")
     vibe identity = general.group("Machine")
     identity.label("Name")
