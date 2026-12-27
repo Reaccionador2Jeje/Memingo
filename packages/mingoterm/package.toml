@@ -1,9 +1,9 @@
 [package]
 type = "application"
 name = "mingoterm"
-version = "0.2.0"
+version = "0.3.0"
 entry = "main.mgo"
-description = "Native GTK terminal with a workspace, bookmarks, color schemes, command shortcuts and real PTY sessions"
+description = "Native GTK terminal with profiles, SSH connections, named workspaces, session management, command palette and PTY sessions"
 license = "BSD-3-Clause"
 homepage = "https://github.com/Reaccionador2Jeje/Memingo"
 
