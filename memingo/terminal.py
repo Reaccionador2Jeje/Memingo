@@ -302,7 +302,7 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
                 ("New tab", "tab-new-symbolic", self.new_tab, "New tab (Ctrl+Shift+T)"),
                 ("Folder", "folder-open-symbolic", self.open_folder, "Open folder in a new tab"),
                 ("Split right", "view-dual-symbolic", lambda: self.split(Gtk.Orientation.HORIZONTAL), "Split left/right (Ctrl+Shift+D)"),
-                ("Split down", "view-split-top-bottom-symbolic", lambda: self.split(Gtk.Orientation.VERTICAL), "Split top/bottom (Ctrl+Shift+E)"),
+                ("Split down", "go-down-symbolic", lambda: self.split(Gtk.Orientation.VERTICAL), "Split top/bottom (Ctrl+Shift+E)"),
                 ("Find", "edit-find-symbolic", self.show_search, "Find in terminal (Ctrl+Shift+F)"),
             ):
                 self.toolbar.pack_start(button(label, symbol, action, tip), False, False, 0)
@@ -364,9 +364,9 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
             self.message.set_ellipsize(Pango.EllipsizeMode.END)
             self.message.set_max_width_chars(38)
             footer.pack_start(self.message, False, False, 0)
-            footer.pack_end(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 2)
             self.status = Gtk.Label(label="Ready")
             footer.pack_end(self.status, False, False, 0)
+            footer.pack_end(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 2)
             self.root.pack_end(footer, False, False, 0)
 
             self.add_menu("File", [
@@ -725,6 +725,7 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
                 term = next(t for t, p in self.panes.items() if p["page"] == page)
             page.pack_start(content, True, True, 0)
             label = Gtk.Label(label=name or os.path.basename(self.panes[term]["shell"]))
+            label.set_width_chars(10)
             label.set_max_width_chars(24)
             label.set_ellipsize(Pango.EllipsizeMode.END)
             self.tab_names[page], self.tab_labels[page] = name, label

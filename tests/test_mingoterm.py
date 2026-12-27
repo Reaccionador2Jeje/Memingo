@@ -204,6 +204,7 @@ class MingoTermTests(unittest.TestCase):
                 self.assertTrue(app.sidebar.get_visible())
                 app.rename_tab("Build")
                 self.assertEqual(app.tab_names[app.panes[app.active()]["page"]], "Build")
+                self.assertGreaterEqual(app.tab_labels[app.panes[app.active()]["page"]].get_width_chars(), 10)
                 app.add_bookmark()
                 self.assertIn(td, app.settings["bookmarks"])
                 app.save_workspace()
@@ -224,9 +225,15 @@ class MingoTermTests(unittest.TestCase):
                 # Optional screenshot from the real Linux GTK job.
                 output = os.environ.get("MINGOTERM_SCREENSHOT")
                 if output:
+                    import time
                     app.window.present()
-                    while Gtk.events_pending():
-                        Gtk.main_iteration()
+                    # Exercise the actual PTY input/output path before capturing.
+                    app.active().feed_child(b"printf 'MingoTerm 0.2.0\\n'; pwd\n")
+                    deadline = time.monotonic() + 0.6
+                    while time.monotonic() < deadline:
+                        while Gtk.events_pending():
+                            Gtk.main_iteration()
+                        time.sleep(0.02)
                     area = app.window.get_window()
                     pixbuf = Gdk.pixbuf_get_from_window(area, 0, 0, area.get_width(), area.get_height())
                     if pixbuf:
