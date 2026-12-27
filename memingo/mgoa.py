@@ -1,3 +1,4 @@
+import sys
 import base64
 import hashlib
 import json
@@ -630,6 +631,30 @@ def install_app(spec, registry_url=None, system=False):
     if isinstance(published_executables, dict) and published_executables != commands:
         raise PackageError("Executable commands in the archive do not match the registry metadata")
 
+    desktop = metadata.get("desktop")
+    desktop_text = None
+    desktop_path = None
+    if desktop is not None:
+        if not isinstance(desktop, dict) or desktop.get("exec") not in commands:
+            raise PackageError("[desktop] must declare an installed executable in exec")
+        if not sys.platform.startswith("linux"):
+            raise PackageError("Desktop menu integration currently requires Linux")
+        title = desktop.get("name", name)
+        category = desktop.get("category", "Utility")
+        if not isinstance(title, str) or any(c in title for c in "\r\n") or category not in ("Utility", "Development", "Game", "Graphics", "Office", "Education", "Network", "AudioVideo", "System"):
+            raise PackageError("Invalid desktop name or category")
+        desktop_root = Path("/usr/local/share/applications") if system else Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "applications"
+        desktop_path = desktop_root / ("mgoa-" + name + ".desktop")
+        executable = str(bin_root / desktop["exec"])
+        if any(c in executable for c in '\n\r"%$\x60\\'):
+            raise PackageError("Unsupported character in desktop executable path")
+        desktop_text = f'[Desktop Entry]\nType=Application\nName={title}\nExec="{executable}"\nTerminal=false\nCategories={category};\n'
+        icon = desktop.get("icon")
+        if icon:
+            icon_path = (source / icon).resolve()
+            if source.resolve() not in icon_path.parents or not icon_path.is_file() or any(c in str(icon_path) for c in "\r\n"):
+                raise PackageError("Invalid desktop icon")
+            desktop_text += f"Icon={data_root / name / version / icon_path.relative_to(source.resolve())}\n"
     destination = data_root / name / version
     bin_root.mkdir(parents=True, exist_ok=True)
     data_root.mkdir(parents=True, exist_ok=True)
@@ -678,6 +703,14 @@ def install_app(spec, registry_url=None, system=False):
         "commands": {command: str(bin_root / command) for command in commands},
         "entries": commands,
     }
+    if desktop_path is not None:
+        desktop_path.parent.mkdir(parents=True, exist_ok=True)
+        desktop_path.write_text(desktop_text, encoding="utf-8")
+        record["desktop"] = str(desktop_path)
+    elif previous.get("desktop"):
+        old = Path(previous["desktop"])
+        if old.name == "mgoa-" + name + ".desktop" and old.is_file() and not old.is_symlink():
+            old.unlink()
     (data_root / name / "installed.json").write_text(
         json.dumps(record, indent=2) + "\n", encoding="utf-8"
     )
@@ -718,6 +751,11 @@ def remove_app(name, system=False):
             content = wrapper.read_text(encoding="utf-8", errors="replace")
             if content.startswith("#!/bin/sh\n") and str(package_root) in content:
                 wrapper.unlink()
+    if record.get("desktop"):
+        desktop_root = Path("/usr/local/share/applications") if system else Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "applications"
+        desktop_path = desktop_root / ("mgoa-" + name + ".desktop")
+        if desktop_path.is_file() and not desktop_path.is_symlink():
+            desktop_path.unlink()
     shutil.rmtree(package_root)
     return True
 
