@@ -148,7 +148,7 @@ ritual self_test() {
     vibe p = new_profile("Test", "012345abcdef")
     p.disk = "/tmp/a,b.qcow2"
     vibe args = build_argv(p,"qemu-system-x86_64","tcg","/tmp/test.sock")
-    drop validate(p) == "" && contains(args,"file=/tmp/a,,b.qcow2,format=qcow2,if=virtio") && acceleration(p,"x86_64",based) == "kvm" && acceleration(p,"aarch64",based) == "tcg" && headcount(keys(architectures)) == 6 && numeric(" 2048 ",0) == 2048 && numeric("12x",0) == 0
+    drop validate(p) == "" && contains(args,"file=/tmp/a,,b.qcow2,format=qcow2,if=virtio") && acceleration(p,"x86_64",based) == "kvm" && acceleration(p,"aarch64",based) == "tcg" && headcount(keys(architectures)) == 6 && headcount(keys(templates)) == 12 && validate(template_profile("Debian minimal","012345abcdef")) == "" && numeric(" 2048 ",0) == 2048 && numeric("12x",0) == 0
 }
 
 # QMP framing. No QEMU-specific Python code is used by MingoVM.
@@ -542,6 +542,57 @@ ritual file_field(container, label, action) {
     drop entry
 }
 
+
+vibe templates = {
+    "Alpine Linux": {arch:"x86_64",ram:256,cores:1,size:4},
+    "Debian minimal": {arch:"x86_64",ram:512,cores:1,size:8},
+    "Debian XFCE": {arch:"x86_64",ram:1024,cores:2,size:16},
+    "Tiny Core Linux": {arch:"i386",ram:128,cores:1,size:2},
+    "antiX": {arch:"x86_64",ram:768,cores:1,size:10},
+    "FreeDOS": {arch:"i386",ram:128,cores:1,size:1},
+    "Ubuntu Server": {arch:"x86_64",ram:1024,cores:2,size:16},
+    "Arch Linux": {arch:"x86_64",ram:1024,cores:2,size:16},
+    "Windows XP": {arch:"i386",ram:512,cores:1,size:10},
+    "Windows 7": {arch:"x86_64",ram:1536,cores:2,size:32},
+    "Debian ARM64": {arch:"aarch64",ram:1024,cores:2,size:16},
+    "Linux RISC-V": {arch:"riscv64",ram:1024,cores:2,size:16}
+}
+ritual template_profile(name,id) {
+    vibe t = templates[name]
+    vibe p = new_profile(name,id)
+    p.arch = t.arch
+    p.ram = t.ram
+    p.cores = t.cores
+    drop p
+}
+ritual install_template() {
+    when headcount(profiles) >= 250 { message("Machine library limit reached."); drop ghost }
+    vibe name = ui.template.get()
+    when !contains(keys(templates),name) { message("Choose a template."); drop ghost }
+    vibe t = templates[name]
+    vibe iso = gui.open_file()
+    when iso == "" { message("No installation media selected."); drop ghost }
+    when !host.is_file(iso) { message("Installation media not found."); drop ghost }
+    vibe tool = process.which("qemu-img")
+    when tool == "" { message("Install qemu-utils first."); drop ghost }
+    vibe id = slice(replace(uuid(),"-",""),0,12)
+    vibe p = template_profile(name,id)
+    p.iso = iso
+    p.boot = "iso"
+    p.disk = datastore.path(id+".qcow2")
+    when host.exists(p.disk) { message("Disk path already exists."); drop ghost }
+    vibe err = validate(p)
+    when err != "" { message(err); drop ghost }
+    when !gui.confirm("Create machine",name+" | RAM "+p.ram+" MiB | sparse disk "+t.size+" GiB. Continue?") { drop ghost }
+    vibe made = process.run([tool,"create","-f","qcow2",p.disk,""+t.size+"G"],30)
+    when !made.ok { message(made.error); drop ghost }
+    push(profiles,p)
+    when !persist() { profiles = slice(profiles,0,headcount(profiles)-1); message("Profile not saved. Disk retained: "+p.disk); drop ghost }
+    refresh()
+    select_index(headcount(profiles)-1)
+    message("Machine ready for installation. Click Start.")
+}
+
 ritual show_window() {
     ui.win = gui.window("MingoVM — Virtual Machine Manager",1080,720)
     ui.win.minsize(880,610)
@@ -561,9 +612,14 @@ ritual show_window() {
     vibe right = sides[1]
     left.label("Virtual machines")
     ui.table = left.table(["Name","Architecture","State"],select_machine,[145,85,95])
-    left.button("Query VM status",query_vm)
+    left.button("Refresh status",query_vm)
     left.button("Host diagnostics",show_doctor)
     vibe tabs = right.tabs()
+    vibe catalog = tabs.add("OS catalog")
+    catalog.label("Create a machine with recommended hardware and a sparse disk.")
+    catalog.label("Select your own installation ISO. ARM and RISC-V may require firmware.")
+    ui.template = catalog.combo(keys(templates),"Debian minimal")
+    catalog.button("Create from installation media…",install_template)
     vibe general = tabs.add("Hardware")
     vibe identity = general.group("Machine")
     identity.label("Name")
