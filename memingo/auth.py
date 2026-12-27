@@ -36,7 +36,12 @@ def _config_path():
 
 def _request_json(url, data=None, headers=None):
     payload = None
-    request_headers = dict(headers or {})
+    from . import __version__
+    request_headers = {
+        "User-Agent": f"MGOA/{__version__} (Memingo package manager)",
+        "Accept": "application/json",
+    }
+    request_headers.update(headers or {})
     if data is not None:
         payload = urllib.parse.urlencode(data).encode("utf-8")
         request_headers.setdefault("Content-Type", "application/x-www-form-urlencoded")
@@ -51,7 +56,12 @@ def _request_json(url, data=None, headers=None):
             message = detail.get("error_description") or detail.get("detail") or detail.get("error")
         except (ValueError, AttributeError):
             message = None
-        raise AuthError(message or f"AtDev Accounts returned HTTP {exc.code}") from exc
+        endpoint = urllib.parse.urlsplit(url).path
+        ray = exc.headers.get("CF-Ray") if exc.headers else None
+        context = f"HTTP {exc.code} at {endpoint}"
+        if ray:
+            context += f"; CF-Ray: {ray}"
+        raise AuthError(f"AtDev Accounts: {message or 'request rejected'} ({context})") from exc
     except (urllib.error.URLError, TimeoutError) as exc:
         raise AuthError(f"Could not reach AtDev Accounts: {exc}") from exc
     try:
