@@ -1,14 +1,25 @@
 """GTK 3/VTE bridge for Memingo applications; no GUI dependency at import time."""
 
 import argparse
+import copy
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import shlex
+import time
 import subprocess
 import sys
 import tempfile
+
+# The VTE backend runs with the distribution Python in isolated mode. Use the
+# sibling module from this trusted installed runtime, not the caller's cwd.
+if __package__:
+    from . import terminal_features as features
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import terminal_features as features
 
 DEPENDENCIES = "sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91"
 # Foreground/background and 16 ANSI colors. These are independent of GTK's
@@ -58,7 +69,8 @@ SHORTCUTS = (
     ("Installed MGOA packages", "mgoa apps"),
 )
 PERSISTED_KEYS = ("font", "theme", "scrollback", "shell", "sidebar", "toolbar",
-                  "scrollbar", "cursor", "cursor_blink", "bookmarks", "width", "height")
+                  "scrollbar", "cursor", "cursor_blink", "bookmarks", "width", "height",
+                  "dark_chrome", "confirm_multiline")
 MAX_BOOKMARKS = 64
 MAX_TABS = 16
 MAX_PANES = 32
@@ -88,6 +100,7 @@ def normalize_options(options):
         raise ValueError("invalid terminal application id")
     settings = {
         "id": app_id, "title": str(options.get("title", "Memingo Terminal")),
+        "app_version": str(options.get("app_version", "1.0")),
         "width": int(options.get("width", 900)), "height": int(options.get("height", 580)),
         "font": str(options.get("font", "Monospace 11")),
         "theme": str(options.get("theme", "Dark")),
@@ -97,7 +110,8 @@ def normalize_options(options):
         "cursor": str(options.get("cursor", "I-beam")),
         "bookmarks": clean_bookmarks(options.get("bookmarks", [])),
     }
-    for key, default in (("sidebar", True), ("toolbar", True), ("scrollbar", True), ("cursor_blink", False)):
+    for key, default in (("sidebar", True), ("toolbar", True), ("scrollbar", True), ("cursor_blink", False),
+                         ("dark_chrome", False), ("confirm_multiline", True)):
         value = options.get(key, default)
         settings[key] = value if isinstance(value, bool) else default
     if settings["theme"] not in THEMES:
@@ -108,7 +122,7 @@ def normalize_options(options):
         raise ValueError("invalid terminal window size")
     if not 100 <= settings["scrollback"] <= 200000:
         raise ValueError("scrollback must be between 100 and 200000 lines")
-    for key in ("title", "font", "shell", "cwd"):
+    for key in ("title", "font", "shell", "cwd", "app_version"):
         if "\x00" in settings[key]:
             raise ValueError("invalid terminal setting")
     return settings
@@ -223,7 +237,13 @@ def validate_workspace(value, fallback):
             cwd = data.get("cwd")
             if not isinstance(cwd, str) or "\x00" in cwd or not os.path.isabs(cwd) or not os.path.isdir(cwd):
                 cwd = fallback
-            return {"type": "terminal", "cwd": cwd}
+            result = {"type": "terminal", "cwd": cwd}
+            if data.get("profile") and data["profile"] != features.DEFAULT_PROFILE:
+                try:
+                    result["profile"] = features.item_name(data["profile"])
+                except ValueError:
+                    pass
+            return result
         if data.get("type") == "split" and data.get("orientation") in ("horizontal", "vertical"):
             ratio = data.get("ratio", 0.5)
             if not isinstance(ratio, (int, float)) or not 0.1 <= ratio <= 0.9:
@@ -247,17 +267,41 @@ def validate_workspace(value, fallback):
     return {"version": 1, "tabs": cleaned, "active": max(0, min(len(cleaned)-1, active))}
 
 
-def create_application(defaults, initial_cwd=None, shell_override=None, theme_override=None, restore=False):
+def create_application(defaults, initial_cwd=None, shell_override=None, theme_override=None, restore=False,
+                       profile_name=None, workspace_name=None, initial_command=None, connection_name=None):
     Gtk, Gdk, GLib, Vte, Pango = _gtk()
+    from gi.repository import Gio
     settings = load_settings(defaults)
+    library = features.load_library(settings["id"], THEMES)
+    initial_library_baseline = copy.deepcopy(library)
+    profile_name = profile_name or features.DEFAULT_PROFILE
+    if profile_name != features.DEFAULT_PROFILE and profile_name not in library["profiles"]:
+        raise ValueError(f"Unknown profile: {profile_name}")
+    if workspace_name and workspace_name not in library["workspaces"]:
+        raise ValueError(f"Unknown workspace: {workspace_name}")
+    if connection_name and connection_name not in library["connections"]:
+        raise ValueError(f"Unknown SSH connection: {connection_name}")
+    Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", settings["dark_chrome"])
     if shell_override:
         settings["shell"] = shell_override
     if theme_override:
         settings["theme"] = theme_override
-    resolve_shell(settings["shell"])
-    base_cwd = os.path.abspath(os.path.expanduser(initial_cwd or settings["cwd"] or os.getcwd()))
+    try:
+        resolve_shell(settings["shell"])
+    except ValueError:
+        if shell_override:
+            raise
+        settings["shell"] = ""
+    base_cwd = os.path.abspath(os.path.expanduser(initial_cwd or library["profiles"].get(profile_name, {}).get("cwd") or settings["cwd"] or os.getcwd()))
     if not os.path.isdir(base_cwd):
         raise ValueError(f"working directory not found: {base_cwd}")
+    if theme_override and profile_name != features.DEFAULT_PROFILE:
+        library["profiles"][profile_name]["theme"] = theme_override
+    if initial_command:
+        initial_command = features.resolve_argv(initial_command, base_cwd,
+            path=str(Path.home() / ".local/bin") + os.pathsep + os.environ.get("PATH", os.defpath))
+    if connection_name:
+        features.resolve_argv(features.ssh_argv(library["connections"][connection_name]), base_cwd)
 
     def icon(name, size=Gtk.IconSize.MENU):
         return Gtk.Image.new_from_icon_name(name, size)
@@ -277,6 +321,13 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
     class TerminalWindow:
         def __init__(self):
             self.settings = settings
+            self.library = library
+            self.library_baseline = initial_library_baseline
+            self.initial_profile = profile_name
+            self.theme_sync = False
+            self.session_signature = None
+            self.zoomed = []
+            self.zoomed_term = None
             self.window = Gtk.Window(title=settings["title"])
             self.window.set_default_size(settings["width"], settings["height"])
             self.window.set_icon_name("utilities-terminal")
@@ -301,13 +352,18 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
             for label, symbol, action, tip in (
                 ("New tab", "tab-new-symbolic", self.new_tab, "New tab (Ctrl+Shift+T)"),
                 ("Folder", "folder-open-symbolic", self.open_folder, "Open folder in a new tab"),
-                ("Split right", "view-dual-symbolic", lambda: self.split(Gtk.Orientation.HORIZONTAL), "Split left/right (Ctrl+Shift+D)"),
-                ("Split down", "go-down-symbolic", lambda: self.split(Gtk.Orientation.VERTICAL), "Split top/bottom (Ctrl+Shift+E)"),
+                ("Split", "view-dual-symbolic", lambda: self.split(Gtk.Orientation.HORIZONTAL), "Split left/right (Ctrl+Shift+D)"),
+                ("", "go-down-symbolic", lambda: self.split(Gtk.Orientation.VERTICAL), "Split top/bottom (Ctrl+Shift+E)"),
                 ("Find", "edit-find-symbolic", self.show_search, "Find in terminal (Ctrl+Shift+F)"),
             ):
                 self.toolbar.pack_start(button(label, symbol, action, tip), False, False, 0)
             self.toolbar.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 3)
             self.toolbar.pack_start(button("", "sidebar-show-symbolic", self.toggle_sidebar, "Show or hide the sidebar"), False, False, 0)
+            self.toolbar.pack_start(button("", "system-search-symbolic", self.command_palette, "Command palette (Ctrl+Shift+P)"), False, False, 0)
+            self.profile_select = Gtk.ComboBoxText()
+            self.profile_select.set_tooltip_text("Profile used for new terminal tabs")
+            self.refresh_profiles(profile_name)
+            self.toolbar.pack_start(self.profile_select, False, False, 0)
             self.theme_select = Gtk.ComboBoxText()
             for value in THEMES:
                 self.theme_select.append_text(value)
@@ -322,10 +378,10 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
             self.body.set_wide_handle(True)
             self.root.pack_start(self.body, True, True, 0)
             self.sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin=6)
-            self.sidebar.set_size_request(178, -1)
+            self.sidebar.set_size_request(208, -1)
             self.body.pack1(self.sidebar, False, False)
             self.build_sidebar()
-            self.body.set_position(205)
+            self.body.set_position(242)
 
             self.work_area = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             self.body.pack2(self.work_area, True, False)
@@ -339,6 +395,7 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
             self.query = Gtk.SearchEntry()
             self.query.set_placeholder_text("Find in terminal")
             self.query.connect("activate", lambda *_: self.find(False))
+            self.query.connect("key-press-event", lambda _w, e: (self.hide_search() or True) if e.keyval == Gdk.KEY_Escape else False)
             self.searchbar.pack_start(self.query, True, True, 0)
             self.match_case = Gtk.ToggleButton(label="Aa")
             self.match_case.set_tooltip_text("Match case")
@@ -355,7 +412,7 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
             self.work_area.pack_start(self.searchbar, False, False, 0)
 
             footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, margin=5)
-            footer.pack_start(icon("folder-symbolic"), False, False, 0)
+            footer.pack_start(button("", "folder-open-symbolic", self.open_file_manager, "Open working directory in file manager"), False, False, 0)
             self.path_label = Gtk.Label(label="")
             self.path_label.set_xalign(0)
             self.path_label.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
@@ -373,9 +430,13 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
                 ("New tab", "<Ctrl><Shift>T", self.new_tab),
                 ("New window", "<Ctrl><Shift>N", self.new_window),
                 ("Open folder…", "<Ctrl><Shift>O", self.open_folder),
+                ("Run command…", "<Ctrl><Shift>L", self.run_command_dialog),
+                ("SSH connections…", None, lambda: self.manage_library("connections")),
                 (None, None, None),
                 ("Save workspace", "<Ctrl><Shift>S", self.save_workspace),
                 ("Open saved workspace", None, self.restore_workspace),
+                ("Workspace library…", None, lambda: self.manage_library("workspaces")),
+                ("Export terminal text…", None, self.export_dialog),
                 (None, None, None),
                 ("Close pane", "<Ctrl><Shift>W", self.close_active),
                 ("Quit", "<Ctrl><Shift>Q", self.window.close),
@@ -385,11 +446,17 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
                 ("Paste", "<Ctrl><Shift>V", self.paste),
                 ("Select all", None, lambda: self.with_term(lambda t: t.select_all())),
                 ("Find", "<Ctrl><Shift>F", self.show_search),
+                ("Copy working directory", None, self.copy_directory),
+                ("Clear recent folders", None, self.clear_recent),
+                ("Command palette", "<Ctrl><Shift>P", self.command_palette),
                 ("Preferences", None, self.preferences),
             ])
             self.add_menu("View", [
                 ("Sidebar", "<Ctrl><Shift>B", self.toggle_sidebar),
                 ("Toolbar", None, self.toggle_toolbar),
+                ("Focus current pane", "<Ctrl><Shift>U", self.toggle_focus_mode),
+                ("Sessions", None, self.show_sessions),
+                ("System information", None, self.system_information),
                 (None, None, None),
                 ("Zoom in", "<Ctrl>plus", lambda: self.zoom(1)),
                 ("Zoom out", "<Ctrl>minus", lambda: self.zoom(-1)),
@@ -404,23 +471,38 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
                 item.connect("activate", lambda _w, n=name: self.set_theme(n))
                 theme_menu.append(item)
             self.menu.append(theme_top)
+            self.add_menu("Profiles", [
+                ("Manage profiles…", None, lambda: self.manage_library("profiles")),
+                ("Manage SSH connections…", None, lambda: self.manage_library("connections")),
+                ("Manage command snippets…", None, lambda: self.manage_library("snippets")),
+            ])
             self.add_menu("Terminal", [
                 ("Split left/right", "<Ctrl><Shift>D", lambda: self.split(Gtk.Orientation.HORIZONTAL)),
                 ("Split top/bottom", "<Ctrl><Shift>E", lambda: self.split(Gtk.Orientation.VERTICAL)),
                 ("Rename tab", "<Ctrl><Shift>R", self.rename_tab),
                 ("Duplicate tab", None, self.duplicate_tab),
                 ("Restart exited shell", None, self.restart_shell),
+                ("Focus next pane", "<Ctrl><Shift>Tab", self.focus_next_pane),
+                ("Open working directory", None, self.open_file_manager),
                 (None, None, None),
                 ("Next tab", "<Ctrl>Page_Down", self.notebook.next_page),
                 ("Previous tab", "<Ctrl>Page_Up", self.notebook.prev_page),
                 ("Reset and clear", None, lambda: self.with_term(lambda t: t.reset(True, True))),
             ])
             self.add_menu("Help", [("About", None, self.about)])
-            if restore:
+            if workspace_name:
+                self.open_named_workspace(workspace_name)
+            elif restore:
                 self.restore_workspace()
+            if initial_command:
+                self.run_argv(initial_command, kind="command", cwd=base_cwd, profile=profile_name)
+            elif connection_name:
+                self.connect_ssh(connection_name, confirm=False)
             if not self.notebook.get_n_pages():
-                self.new_tab()
+                self.new_tab(base_cwd if initial_cwd else None, profile=profile_name)
             self.window.show_all()
+            self.sidebar_sections.set_current_page(1)
+            self.refresh_sessions(force=True)
             self.apply_visibility()
             self.hide_search()
             if self.focus:
@@ -462,28 +544,49 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
             places.pack_end(bookmark_tools, False, False, 3)
             sections.append_page(places, Gtk.Label(label="Places"))
 
-            snippets = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-            hint = Gtk.Label(label="Copy a command to paste in a shell.")
-            hint.set_line_wrap(True)
-            hint.set_xalign(0)
-            snippets.pack_start(hint, False, False, 4)
+            sessions = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            self.session_count = Gtk.Label(label="Sessions", xalign=0)
+            sessions.pack_start(self.session_count, False, False, 3)
+            session_scroll = Gtk.ScrolledWindow()
+            session_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            self.session_list = Gtk.ListBox()
+            self.session_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
+            self.session_list.set_activate_on_single_click(True)
+            self.session_list.connect("row-activated", lambda _l, row: self.focus_term(row.terminal))
+            session_scroll.add(self.session_list)
+            sessions.pack_start(session_scroll, True, True, 0)
+            session_tools = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=3)
+            session_tools.pack_start(button("New", "tab-new-symbolic", self.new_tab), False, False, 0)
+            session_tools.pack_start(button("", "view-fullscreen-symbolic", self.toggle_focus_mode, "Focus current pane"), False, False, 0)
+            session_tools.pack_end(button("Close", "window-close-symbolic", self.close_selected_session), False, False, 0)
+            sessions.pack_end(session_tools, False, False, 3)
+            sections.append_page(sessions, Gtk.Label(label="Sessions"))
+
+            tools = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            self.snippet_query = Gtk.SearchEntry()
+            self.snippet_query.set_placeholder_text("Search commands")
+            self.snippet_query.connect("search-changed", lambda *_: self.refresh_snippets())
+            tools.pack_start(self.snippet_query, False, False, 0)
             snippet_scroll = Gtk.ScrolledWindow()
             snippet_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-            commands = Gtk.ListBox()
-            commands.set_selection_mode(Gtk.SelectionMode.NONE)
-            for title, command in SHORTCUTS:
-                row = Gtk.ListBoxRow()
-                row.set_activatable(False)
-                b = button(title, "edit-copy-symbolic", lambda c=command: self.copy_command(c), command)
-                b.set_relief(Gtk.ReliefStyle.NONE)
-                row.add(b)
-                commands.add(row)
-            snippet_scroll.add(commands)
-            snippets.pack_start(snippet_scroll, True, True, 0)
-            sections.append_page(snippets, Gtk.Label(label="Commands"))
+            self.snippet_list = Gtk.ListBox()
+            self.snippet_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
+            self.snippet_list.set_activate_on_single_click(False)
+            self.snippet_list.connect("row-activated", lambda _l, row: self.copy_command(row.command))
+            snippet_scroll.add(self.snippet_list)
+            tools.pack_start(snippet_scroll, True, True, 0)
+            snippet_tools = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=3)
+            snippet_tools.pack_start(button("Copy", "edit-copy-symbolic", self.copy_selected_snippet), False, False, 0)
+            snippet_tools.pack_start(button("Run", "media-playback-start-symbolic", self.run_selected_snippet), False, False, 0)
+            snippet_tools.pack_end(button("", "document-edit-symbolic", lambda: self.manage_library("snippets"), "Edit command library"), False, False, 0)
+            tools.pack_end(snippet_tools, False, False, 0)
+            tools.pack_end(button("SSH connections", "network-server-symbolic", lambda: self.manage_library("connections")), False, False, 1)
+            tools.pack_end(button("Workspaces", "folder-saved-search-symbolic", lambda: self.manage_library("workspaces")), False, False, 1)
+            sections.append_page(tools, Gtk.Label(label="Tools"))
             self.sidebar.pack_start(sections, True, True, 0)
             self.sidebar_sections = sections
             self.refresh_places()
+            self.refresh_snippets()
 
         def refresh_places(self):
             for row in self.places.get_children():
@@ -505,6 +608,8 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
             for label, directory, symbol, bookmark in [
                 *( (label, directory, symbol, False) for label, directory, symbol in choices ),
                 *( (os.path.basename(path) or path, path, "user-bookmarks-symbolic", True) for path in settings["bookmarks"] ),
+                *( (os.path.basename(path) or path, path, "document-open-recent-symbolic", False) for path in self.library["recent"]
+                   if path not in settings["bookmarks"] and path not in [d for _, d, _ in choices] and os.path.isdir(path) ),
             ]:
                 row = Gtk.ListBoxRow()
                 row.directory, row.bookmark = directory, bookmark
@@ -554,6 +659,531 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
             if filename:
                 self.new_tab(filename)
 
+        def refresh_profiles(self, preferred=None):
+            selected = preferred or self.profile_select.get_active_text() or features.DEFAULT_PROFILE
+            self.profile_select.remove_all()
+            names = [features.DEFAULT_PROFILE, *sorted(self.library["profiles"], key=str.casefold)]
+            for name in names:
+                self.profile_select.append_text(name)
+            self.profile_select.set_active(names.index(selected) if selected in names else 0)
+
+        def selected_profile(self):
+            return self.profile_select.get_active_text() or features.DEFAULT_PROFILE
+
+        def profile_settings(self, profile):
+            return dict(settings, **self.library["profiles"].get(profile, {}))
+
+        def persist_library(self):
+            try:
+                merged = features.save_library(settings["id"], self.library, THEMES, self.library_baseline)
+                self.library = merged
+                self.library_baseline = copy.deepcopy(merged)
+                return True
+            except (OSError, ValueError, TypeError) as exc:
+                self.notify("Library: " + str(exc))
+                return False
+
+        def refresh_snippets(self):
+            for row in self.snippet_list.get_children():
+                self.snippet_list.remove(row)
+            query = self.snippet_query.get_text().casefold()
+            for name, command in sorted(self.library["snippets"].items(), key=lambda item: item[0].casefold()):
+                if query and query not in (name + " " + command).casefold():
+                    continue
+                row = Gtk.ListBoxRow()
+                row.command = command
+                line = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin=5)
+                title = Gtk.Label(label=name, xalign=0)
+                detail = Gtk.Label(label=command, xalign=0)
+                detail.get_style_context().add_class("dim-label")
+                for label in (title, detail):
+                    label.set_ellipsize(Pango.EllipsizeMode.END)
+                    line.pack_start(label, False, False, 0)
+                row.add(line)
+                row.set_tooltip_text(command)
+                self.snippet_list.add(row)
+            self.snippet_list.show_all()
+
+        def copy_selected_snippet(self):
+            row = self.snippet_list.get_selected_row()
+            if row:
+                self.copy_command(row.command)
+            else:
+                self.notify("Select a command first.")
+
+        def run_selected_snippet(self):
+            row = self.snippet_list.get_selected_row()
+            if row:
+                self.run_command_dialog(row.command)
+            else:
+                self.notify("Select a command first.")
+
+        def refresh_sessions(self, force=False):
+            if not hasattr(self, "notebook"):
+                return
+            active = self.active()
+            ordered = sorted(self.panes, key=lambda t: self.notebook.page_num(self.panes[t]["page"]))
+            signature = tuple((id(t), t == active, self.panes[t]["alive"], self.panes[t].get("exit_code"),
+                               self.tab_names.get(self.panes[t]["page"], ""), self.panes[t].get("profile"),
+                               self.term_directory(t)) for t in ordered)
+            if not force and signature == self.session_signature:
+                return
+            self.session_signature = signature
+            for row in self.session_list.get_children():
+                self.session_list.remove(row)
+            active_row = None
+            for term in ordered:
+                info = self.panes[term]
+                row = Gtk.ListBoxRow()
+                row.terminal = term
+                panel = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, margin=5)
+                panel.pack_start(icon("network-server-symbolic" if info.get("kind") == "ssh" else
+                                      ("utilities-terminal-symbolic" if info["alive"] else "process-stop-symbolic")), False, False, 0)
+                labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+                title = self.tab_names.get(info["page"]) or info.get("session_name") or os.path.basename(info["shell"])
+                tab = self.notebook.page_num(info["page"]) + 1
+                line = Gtk.Label(label=f"{tab}. {title}", xalign=0)
+                detail = Gtk.Label(label=f"{info.get('profile', 'Default')} · {self.term_directory(term)}", xalign=0)
+                detail.get_style_context().add_class("dim-label")
+                for widget in (line, detail):
+                    widget.set_ellipsize(Pango.EllipsizeMode.END)
+                    labels.pack_start(widget, False, False, 0)
+                panel.pack_start(labels, True, True, 0)
+                state = Gtk.Label(label="●" if info["alive"] else "×")
+                state.set_tooltip_text("Running" if info["alive"] else f"Exited: {info.get('exit_code', '?')}")
+                panel.pack_end(state, False, False, 0)
+                row.add(panel)
+                row.set_tooltip_text(f"{title}\n{self.term_directory(term)}\nPID: {info.get('pid') or '—'}")
+                self.session_list.add(row)
+                if term == active:
+                    active_row = row
+            self.session_count.set_text(f"{len(ordered)} panes · {sum(self.panes[t]['alive'] for t in ordered)} running")
+            self.session_list.show_all()
+            if active_row:
+                self.session_list.select_row(active_row)
+
+        def show_sessions(self):
+            settings["sidebar"] = True
+            self.apply_visibility()
+            self.sidebar_sections.set_current_page(1)
+            self.refresh_sessions(force=True)
+            self.persist()
+
+        def focus_term(self, term):
+            if term not in self.panes:
+                return
+            if self.zoomed_term is not None and self.zoomed_term != term:
+                self.unzoom()
+            self.notebook.set_current_page(self.notebook.page_num(self.panes[term]["page"]))
+            self.focus = term
+            term.grab_focus()
+            self.refresh_title(term)
+            self.refresh_sessions()
+
+        def close_selected_session(self):
+            row = self.session_list.get_selected_row()
+            if row and row.terminal in self.panes:
+                self.focus_term(row.terminal)
+                self.close_active()
+
+        def focus_next_pane(self):
+            term = self.active()
+            if not term:
+                return
+            page = self.panes[term]["page"]
+            entries = [t for t, info in self.panes.items() if info["page"] == page]
+            self.focus_term(entries[(entries.index(term) + 1) % len(entries)])
+
+        def unzoom(self):
+            if self.zoomed:
+                for pane, sibling, position in reversed(self.zoomed):
+                    sibling.set_no_show_all(False)
+                    sibling.show_all()
+                    pane.set_position(position)
+                self.zoomed = []
+                self.zoomed_term = None
+                self.apply_visibility()
+
+        def toggle_focus_mode(self):
+            if self.zoomed:
+                self.unzoom()
+                self.notify("All panes visible.")
+                return
+            term = self.active()
+            if not term:
+                return
+            widget = self.panes[term]["box"]
+            parent = widget.get_parent()
+            while isinstance(parent, Gtk.Paned):
+                other = parent.get_child2() if parent.get_child1() == widget else parent.get_child1()
+                self.zoomed.append((parent, other, parent.get_position()))
+                other.set_no_show_all(True)
+                other.hide()
+                widget = parent
+                parent = widget.get_parent()
+            if self.zoomed:
+                self.zoomed_term = term
+                term.grab_focus()
+                self.notify("Pane focus mode · Ctrl+Shift+U to restore.")
+
+        def clear_recent(self):
+            if self.confirm("Clear recently opened folders?"):
+                self.library["recent"] = []
+                self.persist_library()
+                self.refresh_places()
+                self.notify("Recent folders cleared.")
+
+        def copy_directory(self):
+            self.copy_command(self.cwd())
+
+        def open_file_manager(self):
+            try:
+                Gio.AppInfo.launch_default_for_uri(Path(self.cwd()).as_uri(), None)
+            except (GLib.Error, OSError, ValueError) as exc:
+                self.notify("File manager: " + str(exc))
+
+        def export_text(self, destination):
+            term = self.active()
+            if not term:
+                raise ValueError("No active terminal")
+            # VTE writes its visible text and scrollback as plain text.
+            stream = Gio.File.new_for_path(str(destination)).replace(None, False, Gio.FileCreateFlags.PRIVATE, None)
+            try:
+                term.write_contents_sync(stream, Vte.WriteFlags.DEFAULT, None)
+            finally:
+                stream.close(None)
+            self.notify("Saved terminal text: " + str(destination))
+
+        def export_dialog(self):
+            dialog = Gtk.FileChooserDialog(title="Export terminal text", transient_for=self.window,
+                                           action=Gtk.FileChooserAction.SAVE)
+            dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Save", Gtk.ResponseType.OK)
+            dialog.set_do_overwrite_confirmation(True)
+            dialog.set_current_name("terminal.txt")
+            name = dialog.get_filename() if dialog.run() == Gtk.ResponseType.OK else None
+            dialog.destroy()
+            if name:
+                try:
+                    self.export_text(name)
+                except (GLib.Error, OSError, ValueError) as exc:
+                    self.notify(str(exc))
+
+        def system_information(self):
+            snapshot = features.system_snapshot(self.cwd())
+            def unit(number):
+                return f"{number / 1024**3:.2f} GiB" if number is not None else "Unavailable"
+            text = [
+                f"CPU threads: {snapshot['cpus']}",
+                "Load average: " + (" / ".join(f"{x:.2f}" for x in snapshot["load"]) or "Unavailable"),
+                f"RAM available: {unit(snapshot['memory_available'])} / {unit(snapshot['memory_total'])}",
+                f"Disk free: {unit(snapshot['disk'].get('free'))} / {unit(snapshot['disk'].get('total'))}",
+                f"Open panes: {len(self.panes)}   Running: {sum(p['alive'] for p in self.panes.values())}",
+                f"Directory: {self.cwd()}",
+            ]
+            dialog = Gtk.MessageDialog(transient_for=self.window, modal=True, message_type=Gtk.MessageType.INFO,
+                                       buttons=Gtk.ButtonsType.CLOSE, text="System information")
+            dialog.format_secondary_text("\n".join(text))
+            dialog.run()
+            dialog.destroy()
+
+        def run_argv(self, argv, kind="command", cwd=None, profile=None, name=None):
+            cwd = cwd or self.cwd()
+            try:
+                resolved = features.resolve_argv(argv, cwd, path=str(Path.home() / ".local/bin") + os.pathsep + os.environ.get("PATH", os.defpath))
+                return bool(self.new_tab(cwd, name or os.path.basename(argv[0]), profile=profile, argv=resolved, kind=kind))
+            except (ValueError, OSError) as exc:
+                self.notify(str(exc))
+                return False
+
+        def run_command_dialog(self, command=None):
+            result = self.edit_fields("Run a command in a new terminal", [
+                ("Command", command or "", None),
+                ("Directory", self.cwd(), None),
+            ], action="Run")
+            if result:
+                try:
+                    argv = features.command_argv(result[0])
+                    directory = os.path.abspath(os.path.expanduser(result[1]))
+                    if not os.path.isdir(directory):
+                        raise ValueError("Directory does not exist")
+                    self.run_argv(argv, cwd=directory)
+                except ValueError as exc:
+                    self.notify(str(exc))
+
+        def connect_ssh(self, name, confirm=True):
+            try:
+                connection = self.library["connections"][name]
+                argv = features.ssh_argv(connection)
+                if confirm and not self.confirm(f"Connect to {argv[-1]} on port {connection['port']}?\nOpenSSH will handle authentication and host keys."):
+                    return False
+                return self.run_argv(argv, kind="ssh", name="SSH: " + name)
+            except (ValueError, KeyError) as exc:
+                self.notify(str(exc))
+                return False
+
+        def edit_fields(self, title, fields, action="Save"):
+            dialog = Gtk.Dialog(title=title, transient_for=self.window, modal=True)
+            dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, action, Gtk.ResponseType.OK)
+            dialog.set_default_response(Gtk.ResponseType.OK)
+            dialog.set_default_size(430, -1)
+            grid = Gtk.Grid(column_spacing=9, row_spacing=8, margin=12)
+            widgets = []
+            for row, (label, value, choices) in enumerate(fields):
+                grid.attach(Gtk.Label(label=label, xalign=0), 0, row, 1, 1)
+                if choices:
+                    widget = Gtk.ComboBoxText()
+                    for choice in choices:
+                        widget.append_text(choice)
+                    widget.set_active(list(choices).index(value) if value in choices else 0)
+                else:
+                    widget = Gtk.Entry(text=str(value))
+                    widget.set_activates_default(True)
+                widget.set_hexpand(True)
+                grid.attach(widget, 1, row, 1, 1)
+                widgets.append((widget, choices))
+            dialog.get_content_area().add(grid)
+            dialog.show_all()
+            result = None
+            if dialog.run() == Gtk.ResponseType.OK:
+                result = [widget.get_active_text() if choices else widget.get_text() for widget, choices in widgets]
+            dialog.destroy()
+            return result
+
+        def put_library_item(self, kind, name, value, original=None):
+            name = features.item_name(name)
+            records = self.library[kind]
+            if kind == "profiles":
+                if name.casefold() == features.DEFAULT_PROFILE.casefold():
+                    raise ValueError("Default is reserved for the global preferences")
+                value = features.normalize_profile(value, THEMES)
+                if value["shell"]:
+                    resolve_shell(value["shell"])
+                if value["cwd"] and not os.path.isdir(os.path.expanduser(value["cwd"])):
+                    raise ValueError("Profile directory does not exist")
+            elif kind == "connections":
+                value = features.normalize_connection(value)
+            elif kind == "snippets":
+                value = features.clean_text(value, required=True)
+            elif kind == "workspaces":
+                value = validate_workspace(value, base_cwd)
+            else:
+                raise ValueError("Unknown library category")
+            existing = next((n for n in records if n.casefold() == name.casefold() and n != original), None)
+            if existing:
+                raise ValueError("That name is already used")
+            if original is None and len(records) >= features.MAX_ITEMS:
+                raise ValueError("Library item limit reached")
+            if original and original != name:
+                records.pop(original, None)
+                if kind == "profiles":
+                    for info in self.panes.values():
+                        if info.get("profile") == original:
+                            info["profile"] = name
+            records[name] = value
+            self.persist_library()
+            self.refresh_profiles(name if kind == "profiles" else None)
+            self.refresh_snippets()
+            self.refresh_sessions(force=True)
+            if kind == "profiles":
+                for term in self.panes:
+                    self.apply(term)
+                self.sync_theme()
+            return name
+
+        def edit_library_item(self, kind, original=None):
+            current = self.library[kind].get(original)
+            if kind == "profiles":
+                current = current or {"theme": settings["theme"], "font": settings["font"], "shell": "", "cwd": ""}
+                fields = [("Name", original or "", None), ("Theme", current["theme"], list(THEMES)),
+                          ("Font", current["font"], None), ("Shell (optional)", current["shell"], None),
+                          ("Start directory", current["cwd"], None)]
+            elif kind == "connections":
+                current = current or {"host": "", "user": "", "port": 22}
+                fields = [("Name", original or "", None), ("Host", current["host"], None),
+                          ("User (optional)", current["user"], None), ("Port", current["port"], None)]
+            elif kind == "snippets":
+                fields = [("Name", original or "", None), ("Command", current or "", None)]
+            else:
+                fields = [("Workspace name", original or "", None)]
+            values = self.edit_fields({"profiles": "Terminal profile", "connections": "SSH connection",
+                                       "snippets": "Command snippet", "workspaces": "Workspace"}[kind], fields)
+            if values is None:
+                return
+            try:
+                if kind == "profiles":
+                    value = dict(zip(("theme","font","shell","cwd"), values[1:]))
+                elif kind == "connections":
+                    value = dict(zip(("host","user","port"), values[1:]))
+                elif kind == "snippets":
+                    value = values[1]
+                else:
+                    value = current or self.snapshot_workspace()
+                self.put_library_item(kind, values[0], value, original)
+            except (ValueError, OSError) as exc:
+                self.notify(str(exc))
+
+        def open_named_workspace(self, name):
+            try:
+                self.restore_layout(self.library["workspaces"][name])
+                self.notify("Opened workspace: " + name)
+            except (KeyError, ValueError, OSError) as exc:
+                self.notify("Workspace: " + str(exc))
+
+        def manage_library(self, kind):
+            titles = {"profiles": "Terminal profiles", "connections": "SSH connections",
+                      "snippets": "Command library", "workspaces": "Workspace library"}
+            dialog = Gtk.Dialog(title=titles[kind], transient_for=self.window, modal=True)
+            dialog.set_default_size(520, 360)
+            dialog.add_buttons("Close", Gtk.ResponseType.CLOSE, "New", 101, "Edit", 102, "Remove", 103)
+            if kind == "snippets":
+                dialog.add_buttons("Copy", 104, "Run…", 105)
+            elif kind == "workspaces":
+                dialog.add_buttons("Update layout", 106, "Open", 104)
+            else:
+                dialog.add_button("Connect" if kind == "connections" else "Open tab", 104)
+            box = dialog.get_content_area()
+            hint = {"profiles": "Each profile has its own appearance, shell and start directory.",
+                    "connections": "Only host, user and port are stored. OpenSSH handles authentication.",
+                    "snippets": "Copy a snippet or explicitly run it in a new terminal.",
+                    "workspaces": "Reopens tab layouts and directories, not old processes or commands."}[kind]
+            info = Gtk.Label(label=hint, xalign=0, margin=8)
+            info.set_line_wrap(True)
+            box.pack_start(info, False, False, 0)
+            scroll = Gtk.ScrolledWindow()
+            scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            listing = Gtk.ListBox()
+            listing.set_selection_mode(Gtk.SelectionMode.SINGLE)
+            scroll.add(listing)
+            box.pack_start(scroll, True, True, 0)
+
+            def rebuild():
+                for row in listing.get_children():
+                    listing.remove(row)
+                for name, value in sorted(self.library[kind].items(), key=lambda item: item[0].casefold()):
+                    row = Gtk.ListBoxRow()
+                    row.key = name
+                    line = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, margin=7)
+                    line.pack_start(Gtk.Label(label=name, xalign=0), False, False, 0)
+                    if kind == "profiles":
+                        detail = f"{value['theme']} · {value['font']} · {value['shell'] or 'default shell'}"
+                    elif kind == "connections":
+                        detail = f"{value['user'] + '@' if value['user'] else ''}{value['host']}:{value['port']}"
+                    elif kind == "snippets":
+                        detail = value
+                    else:
+                        detail = f"{len(value.get('tabs', []))} saved tabs"
+                    sub = Gtk.Label(label=detail, xalign=0)
+                    sub.set_ellipsize(Pango.EllipsizeMode.END)
+                    sub.get_style_context().add_class("dim-label")
+                    line.pack_start(sub, False, False, 0)
+                    row.add(line)
+                    listing.add(row)
+                listing.show_all()
+            rebuild()
+            dialog.show_all()
+            while True:
+                response = dialog.run()
+                row = listing.get_selected_row()
+                name = row.key if row else None
+                if response in (Gtk.ResponseType.CLOSE, Gtk.ResponseType.DELETE_EVENT, Gtk.ResponseType.CANCEL, Gtk.ResponseType.NONE):
+                    break
+                if response == 101:
+                    self.edit_library_item(kind)
+                    rebuild()
+                elif name and response == 102:
+                    self.edit_library_item(kind, name)
+                    rebuild()
+                elif name and response == 103:
+                    if self.confirm("Remove " + name + "?"):
+                        self.library[kind].pop(name, None)
+                        if kind == "profiles":
+                            for info in self.panes.values():
+                                if info.get("profile") == name:
+                                    info["profile"] = features.DEFAULT_PROFILE
+                            for term in self.panes:
+                                self.apply(term)
+                            self.sync_theme()
+                        self.persist_library()
+                        self.refresh_profiles()
+                        self.refresh_snippets()
+                        self.refresh_sessions(force=True)
+                        rebuild()
+                elif name and response == 106 and kind == "workspaces":
+                    if self.confirm("Replace this saved workspace with the current layout?"):
+                        self.put_library_item(kind, name, self.snapshot_workspace(), name)
+                        rebuild()
+                elif name and response in (104, 105):
+                    if kind == "profiles":
+                        self.new_tab(profile=name)
+                    elif kind == "connections":
+                        self.connect_ssh(name)
+                    elif kind == "workspaces":
+                        self.open_named_workspace(name)
+                    elif response == 105:
+                        self.run_command_dialog(self.library["snippets"][name])
+                    else:
+                        self.copy_command(self.library["snippets"][name])
+                    break
+            dialog.destroy()
+
+        def command_palette(self):
+            actions = [
+                ("New tab", self.new_tab), ("New window", self.new_window),
+                ("Run command in new terminal", self.run_command_dialog),
+                ("Open directory", self.open_folder), ("SSH connections", lambda: self.manage_library("connections")),
+                ("Terminal profiles", lambda: self.manage_library("profiles")),
+                ("Workspace library", lambda: self.manage_library("workspaces")),
+                ("Save current layout", self.save_workspace), ("Open saved quick workspace", self.restore_workspace),
+                ("Find in terminal", self.show_search), ("Focus current pane", self.toggle_focus_mode),
+                ("Split left/right", lambda: self.split(Gtk.Orientation.HORIZONTAL)),
+                ("Split top/bottom", lambda: self.split(Gtk.Orientation.VERTICAL)),
+                ("Copy working directory", self.copy_directory), ("Export terminal text", self.export_dialog),
+                ("Open working directory", self.open_file_manager),
+                ("System information", self.system_information), ("Preferences", self.preferences),
+            ]
+            actions += [("Profile: " + name, lambda n=name: self.new_tab(profile=n)) for name in sorted(self.library["profiles"])]
+            actions += [("Workspace: " + name, lambda n=name: self.open_named_workspace(n)) for name in sorted(self.library["workspaces"])]
+            actions += [("SSH: " + name, lambda n=name: self.connect_ssh(n)) for name in sorted(self.library["connections"])]
+            actions += [("Run: " + name, lambda c=command: self.run_command_dialog(c)) for name, command in sorted(self.library["snippets"].items())]
+            dialog = Gtk.Dialog(title="Command palette", transient_for=self.window, modal=True)
+            dialog.set_default_size(490, 410)
+            dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Open", Gtk.ResponseType.OK)
+            body = dialog.get_content_area()
+            query = Gtk.SearchEntry(margin=8)
+            query.set_placeholder_text("Find an action, profile, workspace or command")
+            body.pack_start(query, False, False, 0)
+            scroll = Gtk.ScrolledWindow()
+            scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            listing = Gtk.ListBox()
+            listing.set_selection_mode(Gtk.SelectionMode.SINGLE)
+            scroll.add(listing)
+            body.pack_start(scroll, True, True, 0)
+            for title, action in actions:
+                row = Gtk.ListBoxRow()
+                row.title, row.action = title, action
+                row.add(Gtk.Label(label=title, xalign=0, margin=8))
+                listing.add(row)
+            listing.set_filter_func(lambda row, *_: query.get_text().casefold() in row.title.casefold())
+            def filter_rows(*_):
+                listing.invalidate_filter()
+                first = next((row for row in listing.get_children() if row.get_child_visible()), None)
+                if first:
+                    listing.select_row(first)
+            query.connect("search-changed", filter_rows)
+            query.connect("activate", lambda *_: dialog.response(Gtk.ResponseType.OK))
+            listing.connect("row-activated", lambda *_: dialog.response(Gtk.ResponseType.OK))
+            dialog.show_all()
+            filter_rows()
+            query.grab_focus()
+            action = None
+            if dialog.run() == Gtk.ResponseType.OK:
+                row = listing.get_selected_row()
+                if row and row.get_child_visible():
+                    action = row.action
+            dialog.destroy()
+            if action:
+                action()
+
         def notify(self, text):
             self.message.set_text(text)
             self.message.set_tooltip_text(text)
@@ -587,13 +1217,33 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
             if name in THEMES:
                 self.theme_select.set_active(list(THEMES).index(name))
 
+        def sync_theme(self):
+            term = self.active()
+            profile = self.panes[term].get("profile", features.DEFAULT_PROFILE) if term else features.DEFAULT_PROFILE
+            name = self.profile_settings(profile)["theme"]
+            self.theme_sync = True
+            try:
+                self.theme_select.set_active(list(THEMES).index(name))
+            finally:
+                self.theme_sync = False
+
         def change_theme(self, combo):
+            if self.theme_sync:
+                return
             name = combo.get_active_text()
-            if name in THEMES and name != settings["theme"]:
+            term = self.active()
+            profile = self.panes[term].get("profile", features.DEFAULT_PROFILE) if term else features.DEFAULT_PROFILE
+            if name not in THEMES:
+                return
+            if profile in self.library["profiles"]:
+                self.library["profiles"][profile]["theme"] = name
+                self.persist_library()
+            else:
                 settings["theme"] = name
-                for term in self.panes:
-                    self.apply(term)
                 self.persist()
+            for t, info in self.panes.items():
+                if info.get("profile", features.DEFAULT_PROFILE) == profile:
+                    self.apply(t)
 
         def active(self):
             index = self.notebook.get_current_page()
@@ -611,6 +1261,8 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
         def term_directory(self, term):
             if term in self.panes:
                 info = self.panes[term]
+                if info.get("kind") == "ssh":
+                    return info["cwd"]
                 uri = term.get_current_directory_uri()
                 if uri:
                     try:
@@ -637,51 +1289,67 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
             return self.term_directory(self.active())
 
         def apply(self, terminal):
+            appearance = self.profile_settings(self.panes.get(terminal, {}).get("profile", features.DEFAULT_PROFILE))
             def rgba(color):
                 result = Gdk.RGBA()
                 result.parse(color)
                 return result
-            foreground, background, palette = theme_palette(settings["theme"])
+            foreground, background, palette = theme_palette(appearance["theme"])
             terminal.set_colors(rgba(foreground), rgba(background), [rgba(color) for color in palette])
             terminal.set_color_cursor(rgba(foreground))
-            terminal.set_font(Pango.FontDescription.from_string(settings["font"]))
-            terminal.set_scrollback_lines(settings["scrollback"])
+            terminal.set_font(Pango.FontDescription.from_string(appearance["font"]))
+            terminal.set_scrollback_lines(appearance["scrollback"])
             terminal.set_scroll_on_output(False)
             terminal.set_scroll_on_keystroke(True)
             terminal.set_audible_bell(False)
             terminal.set_allow_hyperlink(True)
             terminal.set_cursor_shape({"Block": Vte.CursorShape.BLOCK, "I-beam": Vte.CursorShape.IBEAM,
-                                       "Underline": Vte.CursorShape.UNDERLINE}[settings["cursor"]])
-            terminal.set_cursor_blink_mode(Vte.CursorBlinkMode.ON if settings["cursor_blink"] else Vte.CursorBlinkMode.OFF)
+                                       "Underline": Vte.CursorShape.UNDERLINE}[appearance["cursor"]])
+            terminal.set_cursor_blink_mode(Vte.CursorBlinkMode.ON if appearance["cursor_blink"] else Vte.CursorBlinkMode.OFF)
 
         def spawn_shell(self, term, cwd):
             info = self.panes[term]
-            shell = info["shell"]
             env = os.environ.copy()
             local_bin = str(Path.home() / ".local/bin")
             env["PATH"] = os.pathsep.join([local_bin, env.get("PATH", os.defpath)])
             env["TERM"] = "xterm-256color"
             env["COLORTERM"] = "truecolor"
-            info["cwd"], info["pid"], info["alive"] = cwd, None, False
+            info.update(cwd=cwd, pid=None, alive=False, exit_code=None, started=time.monotonic())
             try:
-                ok, pid = term.spawn_sync(Vte.PtyFlags.DEFAULT, cwd, [shell],
+                argv = features.resolve_argv(info["argv"], cwd, path=env["PATH"])
+                ok, pid = term.spawn_sync(Vte.PtyFlags.DEFAULT, cwd, argv,
                                           [f"{k}={v}" for k, v in env.items()],
                                           GLib.SpawnFlags.DEFAULT, None, None, None)
                 info["alive"] = bool(ok and pid > 0)
                 info["pid"] = pid if info["alive"] else None
-            except GLib.Error as exc:
-                term.feed(("Unable to start shell: " + str(exc) + "\r\n").encode())
+            except (GLib.Error, ValueError) as exc:
+                term.feed(("Unable to start session: " + str(exc) + "\r\n").encode())
 
-        def make_pane(self, page, cwd):
-            shell = resolve_shell(settings["shell"])
+        def make_pane(self, page, cwd, profile=None, argv=None, kind="shell", session_name=None):
+            profile = profile or features.DEFAULT_PROFILE
+            if profile != features.DEFAULT_PROFILE and profile not in self.library["profiles"]:
+                profile = features.DEFAULT_PROFILE
+            appearance = self.profile_settings(profile)
+            if argv is None:
+                try:
+                    shell = resolve_shell(appearance["shell"])
+                except ValueError:
+                    self.notify("Profile shell unavailable; using the default shell.")
+                    profile = features.DEFAULT_PROFILE
+                    shell = resolve_shell(settings["shell"])
+                argv = [shell]
+            else:
+                shell = argv[0]
             term = Vte.Terminal()
-            self.apply(term)
             scroll = Gtk.Scrollbar(orientation=Gtk.Orientation.VERTICAL, adjustment=term.get_vadjustment())
             scroll.set_no_show_all(not settings["scrollbar"])
             box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
             box.pack_start(term, True, True, 0)
             box.pack_end(scroll, False, False, 0)
-            self.panes[term] = {"box": box, "page": page, "scroll": scroll, "alive": False, "shell": shell, "cwd": cwd, "pid": None}
+            self.panes[term] = {"box": box, "page": page, "scroll": scroll, "alive": False, "shell": shell,
+                                "cwd": cwd, "pid": None, "profile": profile, "argv": list(argv), "kind": kind,
+                                "session_name": session_name, "exit_code": None, "started": time.monotonic()}
+            self.apply(term)
             term.connect("focus-in-event", self.on_focus)
             term.connect("window-title-changed", self.refresh_title)
             term.connect("size-allocate", lambda t, *_: self.update_status(t))
@@ -700,7 +1368,7 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
 
         def layout_widget(self, page, data):
             if data["type"] == "terminal":
-                return self.make_pane(page, data["cwd"])[1]
+                return self.make_pane(page, data["cwd"], data.get("profile"))[1]
             direction = Gtk.Orientation.HORIZONTAL if data["orientation"] == "horizontal" else Gtk.Orientation.VERTICAL
             pane = Gtk.Paned(orientation=direction)
             pane.set_wide_handle(True)
@@ -709,17 +1377,22 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
             self.set_split_ratio(pane, data["ratio"])
             return pane
 
-        def new_tab(self, cwd=None, name="", layout=None):
+        def new_tab(self, cwd=None, name="", layout=None, profile=None, argv=None, kind="shell"):
+            self.unzoom()
             if self.notebook.get_n_pages() >= MAX_TABS or len(self.panes) >= MAX_PANES:
                 self.notify("Tab or pane limit reached.")
-                return
-            cwd = cwd or self.cwd()
+                return False
+            profile = profile or self.selected_profile()
+            if profile != features.DEFAULT_PROFILE and profile not in self.library["profiles"]:
+                profile = features.DEFAULT_PROFILE
+            preferred = self.profile_settings(profile).get("cwd", "")
+            cwd = cwd or (os.path.abspath(os.path.expanduser(preferred)) if preferred else self.cwd())
             if not os.path.isdir(cwd):
                 self.notify("Folder does not exist: " + cwd)
-                return
+                return False
             page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             if layout is None:
-                term, content = self.make_pane(page, cwd)
+                term, content = self.make_pane(page, cwd, profile, argv, kind, name or None)
             else:
                 content = self.layout_widget(page, layout)
                 term = next(t for t, p in self.panes.items() if p["page"] == page)
@@ -749,6 +1422,12 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
             term.grab_focus()
             self.refresh_title(term)
             self.apply_visibility()
+            if layout is None and kind == "shell":
+                features.remember_directory(self.library, cwd)
+                self.persist_library()
+                self.refresh_places()
+            self.refresh_sessions(force=True)
+            return True
 
         def tab_menu(self, page, event):
             if event.button != 3:
@@ -787,15 +1466,18 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
         def duplicate_tab(self):
             term = self.active()
             if term:
-                self.new_tab(self.cwd(), self.tab_names.get(self.panes[term]["page"], ""))
+                info = self.panes[term]
+                self.new_tab(self.cwd(), self.tab_names.get(info["page"], "") if info.get("kind") == "shell" else "",
+                             profile=info.get("profile", features.DEFAULT_PROFILE))
 
         def new_window(self):
             subprocess.Popen([_python(), "-I", str(Path(__file__).resolve()),
                               "--settings", json.dumps(settings), "--",
-                              "--working-directory", self.cwd(), "--shell", resolve_shell(settings["shell"])],
+                              "--working-directory", self.cwd(), "--profile", self.selected_profile()],
                              start_new_session=True)
 
         def split(self, orientation):
+            self.unzoom()
             term = self.active()
             if not term or len(self.panes) >= MAX_PANES:
                 self.notify("Pane limit reached or no active terminal.")
@@ -804,7 +1486,7 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
             old = info["box"]
             parent = old.get_parent()
             slot = parent.get_child1() == old if isinstance(parent, Gtk.Paned) else None
-            new, box = self.make_pane(info["page"], self.cwd())
+            new, box = self.make_pane(info["page"], self.cwd(), info.get("profile"))
             parent.remove(old)
             pane = Gtk.Paned(orientation=orientation)
             pane.set_wide_handle(True)
@@ -820,6 +1502,7 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
             new.grab_focus()
             self.refresh_title(new)
             self.apply_visibility()
+            self.refresh_sessions(force=True)
 
         def serialize_layout(self, widget):
             if isinstance(widget, Gtk.Paned):
@@ -830,9 +1513,14 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
                         "ratio": ratio, "first": self.serialize_layout(widget.get_child1()),
                         "second": self.serialize_layout(widget.get_child2())}
             term = next(t for t, info in self.panes.items() if info["box"] == widget)
-            return {"type": "terminal", "cwd": self.term_directory(term)}
+            result = {"type": "terminal", "cwd": self.term_directory(term)}
+            profile = self.panes[term].get("profile")
+            if profile and profile != features.DEFAULT_PROFILE and self.panes[term].get("kind") == "shell":
+                result["profile"] = profile
+            return result
 
         def snapshot_workspace(self):
+            self.unzoom()
             tabs = []
             for index in range(self.notebook.get_n_pages()):
                 page = self.notebook.get_nth_page(index)
@@ -846,31 +1534,38 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
             except (OSError, ValueError, TypeError) as exc:
                 self.notify("Workspace: " + str(exc))
 
+        def restore_layout(self, saved):
+            saved = validate_workspace(saved, base_cwd)
+            def count(node):
+                return 1 if node["type"] == "terminal" else count(node["first"]) + count(node["second"])
+            initial = self.notebook.get_n_pages()
+            if initial + len(saved["tabs"]) > MAX_TABS or len(self.panes) + sum(count(t["layout"]) for t in saved["tabs"]) > MAX_PANES:
+                raise ValueError("Close some tabs before opening this workspace")
+            for tab in saved["tabs"]:
+                self.new_tab(base_cwd, tab["name"], tab["layout"])
+            self.notebook.set_current_page(initial + saved["active"])
+            self.notify("Workspace opened; prior processes are not restored.")
+
         def restore_workspace(self):
             try:
-                saved = validate_workspace(json.loads(workspace_path(settings["id"]).read_text(encoding="utf-8")), base_cwd)
-                def count(node):
-                    return 1 if node["type"] == "terminal" else count(node["first"]) + count(node["second"])
-                initial = self.notebook.get_n_pages()
-                if initial + len(saved["tabs"]) > MAX_TABS or len(self.panes) + sum(count(t["layout"]) for t in saved["tabs"]) > MAX_PANES:
-                    raise ValueError("Close some tabs before opening this workspace")
-                for tab in saved["tabs"]:
-                    self.new_tab(base_cwd, tab["name"], tab["layout"])
-                self.notebook.set_current_page(initial + saved["active"])
-                self.notify("Workspace opened; previous shell processes are not restored.")
+                self.restore_layout(json.loads(workspace_path(settings["id"]).read_text(encoding="utf-8")))
             except (OSError, ValueError, TypeError) as exc:
                 self.notify("Workspace: " + str(exc))
 
         def restart_shell(self):
             term = self.active()
             if term and not self.panes[term]["alive"]:
+                if self.panes[term].get("kind") != "shell" and not self.confirm("Run this program or SSH connection again?"):
+                    return
                 self.spawn_shell(term, self.term_directory(term))
                 self.refresh_title(term)
                 term.grab_focus()
+                self.refresh_sessions(force=True)
             elif term:
-                self.notify("This shell is still running.")
+                self.notify("This session is still running.")
 
         def close_active(self):
+            self.unzoom()
             term = self.active()
             if not term:
                 return
@@ -880,7 +1575,7 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
             if not isinstance(parent, Gtk.Paned):
                 self.close_tab(page)
                 return
-            if info["alive"] and not self.confirm("Close this running shell?"):
+            if info["alive"] and not self.confirm("Close this running session?"):
                 return
             other = parent.get_child2() if parent.get_child1() == box else parent.get_child1()
             grand = parent.get_parent()
@@ -899,10 +1594,12 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
                 self.focus.grab_focus()
                 self.refresh_title(self.focus)
             self.apply_visibility()
+            self.refresh_sessions(force=True)
 
         def close_tab(self, page):
+            self.unzoom()
             targets = [t for t, p in self.panes.items() if p["page"] == page]
-            if any(self.panes[t]["alive"] for t in targets) and not self.confirm("Close the running shells in this tab?"):
+            if any(self.panes[t]["alive"] for t in targets) and not self.confirm("Close the running sessions in this tab?"):
                 return
             for term in targets:
                 del self.panes[term]
@@ -914,6 +1611,8 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
                 page.destroy()
             if self.notebook.get_n_pages() == 0:
                 self.window.destroy()
+            else:
+                self.refresh_sessions(force=True)
 
         def confirm(self, message):
             dialog = Gtk.MessageDialog(transient_for=self.window, modal=True,
@@ -924,7 +1623,7 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
             return result
 
         def on_close(self, *_):
-            return any(p["alive"] for p in self.panes.values()) and not self.confirm("Close all running shells?")
+            return any(p["alive"] for p in self.panes.values()) and not self.confirm("Close all running sessions?")
 
         def on_destroy(self, *_):
             if self.timer:
@@ -940,15 +1639,23 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
                 info = self.panes[term]
                 info["cwd"] = self.term_directory(term)
                 info["alive"], info["pid"] = False, None
-                term.feed(("\r\n[Shell exited. Use Terminal > Restart exited shell, or close the pane.]\r\n").encode())
+                try:
+                    info["exit_code"] = os.waitstatus_to_exitcode(status)
+                except (ValueError, AttributeError):
+                    info["exit_code"] = status
+                term.feed((f"\r\n[Session exited: {info['exit_code']}. Restart from the Terminal menu or close this pane.]\r\n").encode())
                 self.update_status(term)
+                self.refresh_sessions(force=True)
 
         def on_focus(self, term, _event):
             self.focus = term
             self.refresh_title(term)
+            self.refresh_sessions()
             return False
 
         def on_switch(self, _nb, page, _index):
+            if self.zoomed_term is not None and self.panes.get(self.zoomed_term, {}).get("page") != page:
+                self.unzoom()
             self.focus = next((t for t, p in self.panes.items() if p["page"] == page), None)
             if self.focus:
                 self.refresh_title(self.focus)
@@ -964,13 +1671,15 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
                 label.set_text(title)
             if self.active() == term:
                 self.window.set_title(f"{title} — {settings['title']}")
+                self.sync_theme()
             self.update_status(term)
 
         def update_status(self, term):
             if term == self.active() and term in self.panes:
                 info = self.panes[term]
-                state = os.path.basename(info["shell"]) if info["alive"] else "Exited"
-                self.status.set_text(f"{state}  |  {term.get_column_count()} × {term.get_row_count()}  |  UTF-8")
+                state = os.path.basename(info["shell"]) if info["alive"] else f"Exit {info.get('exit_code', '?')}"
+                self.status.set_text(f"{info.get('profile', 'Default')}  |  {state}  |  {term.get_column_count()} × {term.get_row_count()}")
+                self.status.set_tooltip_text(f"PID: {info.get('pid') or '—'} · UTF-8")
                 path = self.term_directory(term)
                 home = str(Path.home())
                 short = "~" + path[len(home):] if path == home or path.startswith(home + os.sep) else path
@@ -981,6 +1690,7 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
             term = self.active()
             if term:
                 self.refresh_title(term)
+            self.refresh_sessions()
             window = self.window.get_window()
             if window and not window.get_state() & (Gdk.WindowState.MAXIMIZED | Gdk.WindowState.FULLSCREEN):
                 width, height = self.window.get_size()
@@ -992,7 +1702,18 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
             self.with_term(lambda t: t.copy_clipboard_format(Vte.Format.TEXT))
 
         def paste(self):
-            self.with_term(lambda t: t.paste_clipboard())
+            term = self.active()
+            if not term:
+                return
+            if settings["confirm_multiline"]:
+                text = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).wait_for_text()
+                if text is not None and ("\n" in text or "\r" in text):
+                    if not self.confirm("Paste text containing multiple lines into this terminal? This may execute commands."):
+                        return
+                    if hasattr(term, "paste_text"):
+                        term.paste_text(text)
+                        return
+            term.paste_clipboard()
 
         def context_menu(self, term, event):
             if event.button != 3:
@@ -1002,6 +1723,8 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
             for label, action in (("Copy", self.copy), ("Paste", self.paste),
                                   ("Find", self.show_search), ("New tab here", self.new_tab),
                                   ("Bookmark directory", self.add_bookmark),
+                                  ("Copy working directory", self.copy_directory), ("Export terminal text", self.export_dialog),
+                                  ("Focus pane", self.toggle_focus_mode),
                                   ("Split left/right", lambda: self.split(Gtk.Orientation.HORIZONTAL)),
                                   ("Restart exited shell", self.restart_shell), ("Close pane", self.close_active)):
                 item = Gtk.MenuItem(label=label)
@@ -1070,7 +1793,9 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
                 grid.attach(widget, 1, i, 1, 1)
             toggles = {}
             for index, (key, title) in enumerate((("cursor_blink", "Blinking cursor"), ("scrollbar", "Show scrollbar"),
-                                                   ("sidebar", "Show sidebar"), ("toolbar", "Show toolbar")), 5):
+                                                   ("sidebar", "Show sidebar"), ("toolbar", "Show toolbar"),
+                                                   ("dark_chrome", "Prefer dark interface"),
+                                                   ("confirm_multiline", "Confirm multi-line pastes")), 5):
                 widget = Gtk.CheckButton(label=title)
                 widget.set_active(settings[key])
                 grid.attach(widget, 0, index, 2, 1)
@@ -1084,7 +1809,8 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
                     resolve_shell(proposed["shell"])
                     save_settings(proposed)
                     settings.update(proposed)
-                    self.set_theme(settings["theme"])
+                    Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", settings["dark_chrome"])
+                    self.sync_theme()
                     for term in self.panes:
                         self.apply(term)
                     self.apply_visibility()
@@ -1096,6 +1822,7 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
         def about(self):
             about = Gtk.AboutDialog(transient_for=self.window, modal=True)
             about.set_program_name(settings["title"])
+            about.set_version(settings["app_version"])
             about.set_comments("A classic, native terminal emulator for Linux, powered by Memingo and VTE.")
             about.set_website("https://github.com/Reaccionador2Jeje/Memingo")
             about.run()
@@ -1109,15 +1836,41 @@ def main(argv=None):
     parser.add_argument("--settings", default="{}")
     parser.add_argument("app_args", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
-    # Help and argument errors must work without GTK or a graphical session.
+    # Listing profiles, help and argument errors work without GTK/display.
     if not args.probe:
-        application = argparse.ArgumentParser(prog="mingoterm")
+        try:
+            defaults = normalize_options(json.loads(args.settings))
+        except (ValueError, TypeError) as exc:
+            print("Invalid terminal settings: " + str(exc), file=sys.stderr)
+            return 1
+        application = argparse.ArgumentParser(prog="mingoterm", description="Native Memingo terminal emulator")
+        application.add_argument("--version", action="version", version=f"MingoTerm {defaults['app_version']}")
         application.add_argument("--working-directory", "-d")
         application.add_argument("--shell")
         application.add_argument("--theme", choices=list(THEMES))
-        application.add_argument("--restore-workspace", action="store_true")
+        application.add_argument("--profile", help="Open a local terminal profile")
+        mode = application.add_mutually_exclusive_group()
+        mode.add_argument("--restore-workspace", action="store_true", help="Restore the quick workspace")
+        mode.add_argument("--workspace", help="Open a named workspace")
+        mode.add_argument("--connect", help="Open a saved SSH connection")
+        mode.add_argument("--execute", nargs=argparse.REMAINDER, help="Run a program and arguments directly in a new PTY")
+        mode.add_argument("--list-profiles", action="store_true")
+        mode.add_argument("--list-workspaces", action="store_true")
+        mode.add_argument("--list-connections", action="store_true")
+        mode.add_argument("--list-snippets", action="store_true")
         app_args = args.app_args[1:] if args.app_args[:1] == ["--"] else args.app_args
         parsed = application.parse_args(app_args)
+        if parsed.execute is not None and not parsed.execute:
+            application.error("--execute requires a program")
+        for flag, category in (("list_profiles", "profiles"), ("list_workspaces", "workspaces"),
+                               ("list_connections", "connections"), ("list_snippets", "snippets")):
+            if getattr(parsed, flag):
+                library = features.load_library(defaults["id"], THEMES)
+                if category == "profiles":
+                    print(features.DEFAULT_PROFILE)
+                for name in sorted(library[category], key=str.casefold):
+                    print(name)
+                return 0
     try:
         Gtk, Gdk, GLib, Vte, Pango = _gtk()
     except (ImportError, ValueError) as exc:
@@ -1129,8 +1882,9 @@ def main(argv=None):
         ready, _ = Gtk.init_check([])
         if not ready:
             raise ValueError("No graphical session available (DISPLAY/WAYLAND_DISPLAY)")
-        app = create_application(normalize_options(json.loads(args.settings)),
-                                 parsed.working_directory, parsed.shell, parsed.theme, parsed.restore_workspace)
+        app = create_application(defaults, parsed.working_directory, parsed.shell, parsed.theme, parsed.restore_workspace,
+                                 profile_name=parsed.profile, workspace_name=parsed.workspace, initial_command=parsed.execute,
+                                 connection_name=parsed.connect)
         Gtk.main()
         return 0
     except (ValueError, OSError, GLib.Error) as exc:

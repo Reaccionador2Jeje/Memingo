@@ -177,8 +177,8 @@
         "executables": {
           "mingoterm": "cli.mgo"
         },
-        "description": "Native GTK terminal with a workspace, bookmarks, color schemes, command shortcuts and real PTY sessions",
-        "latest": "0.2.0",
+        "description": "Native GTK terminal with profiles, SSH connections, named workspaces, session management, command palette and PTY sessions",
+        "latest": "0.3.0",
         "versions": {
           "0.1.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/mingoterm-0.1.0.zip",
@@ -190,6 +190,13 @@
           "0.2.0": {
             "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/mingoterm-0.2.0.zip",
             "sha256": "1f8e1aff11ec5e76f516d0633c65960a38dd9a3ad58798738972d6fba2482687",
+            "executables": {
+              "mingoterm": "cli.mgo"
+            }
+          },
+          "0.3.0": {
+            "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/mingoterm-0.3.0.zip",
+            "sha256": "42927eda856790922127077b70f09d99a42e166f7d2afb8e923a412048c53b78",
             "executables": {
               "mingoterm": "cli.mgo"
             }

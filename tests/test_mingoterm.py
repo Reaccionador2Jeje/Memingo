@@ -187,7 +187,7 @@ class MingoTermTests(unittest.TestCase):
         if not ready:
             self.skipTest("No graphical display")
         with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"XDG_CONFIG_HOME": td}):
-            app = create_application(normalize_options({"id": "mingoterm-test"}), td, "/bin/sh")
+            app = create_application(normalize_options({"id": "mingoterm-test", "dark_chrome": True, "width": 1060, "height": 660, "theme": "Midnight"}), td, "/bin/sh")
             try:
                 self.assertEqual(app.notebook.get_n_pages(), 1)
                 self.assertTrue(app.panes[app.active()]["alive"])
@@ -220,6 +220,58 @@ class MingoTermTests(unittest.TestCase):
                 self.assertTrue(app.searchbar.get_visible())
                 app.hide_search()
                 self.assertFalse(app.searchbar.get_visible())
+                # Profiles are independent of the global appearance.
+                app.put_library_item("profiles", "Testing", {"theme": "Ocean", "font": "Monospace 12", "cwd": td, "shell": "/bin/sh"})
+                self.assertTrue(app.new_tab(profile="Testing"))
+                first = app.active()
+                self.assertEqual(app.panes[first]["profile"], "Testing")
+                self.assertEqual(app.profile_settings("Testing")["theme"], "Ocean")
+                app.split(Gtk.Orientation.VERTICAL)
+                second = app.active()
+                self.assertEqual(app.panes[second]["profile"], "Testing")
+                app.toggle_focus_mode()
+                self.assertTrue(app.zoomed)
+                app.focus_next_pane()
+                self.assertFalse(app.zoomed)
+                self.assertIs(app.active(), first)
+                app.put_library_item("snippets", "Test command", "printf test")
+                self.assertIn("Test command", app.library["snippets"])
+                app.put_library_item("connections", "Example", {"host": "localhost", "port": 2222, "user": "test"})
+                with patch.object(app, "run_argv", return_value=True) as run:
+                    self.assertTrue(app.connect_ssh("Example", confirm=False))
+                    self.assertEqual(run.call_args.args[0], ["ssh", "-p", "2222", "--", "test@localhost"])
+                data = {"version": 1, "tabs": [{"name": "Profile", "layout": {"type": "terminal", "cwd": td, "profile": "Testing"}}]}
+                app.put_library_item("workspaces", "Test workspace", data)
+                app.open_named_workspace("Test workspace")
+                self.assertEqual(app.panes[app.active()]["profile"], "Testing")
+                # Launch a program in a real PTY, wait for its exit, and export the buffer.
+                import time
+                self.assertTrue(app.run_argv(["/bin/sh", "-c", "printf 'MINGOTERM_EXPORT_TEST\\n'; exit 7"], cwd=td, profile="Default"))
+                command_term = app.active()
+                deadline = time.monotonic() + 4
+                while app.panes[command_term]["alive"] and time.monotonic() < deadline:
+                    while Gtk.events_pending():
+                        Gtk.main_iteration()
+                    time.sleep(0.02)
+                self.assertFalse(app.panes[command_term]["alive"])
+                self.assertEqual(app.panes[command_term]["exit_code"], 7)
+                export = Path(td) / "output.txt"
+                app.export_text(export)
+                self.assertIn("MINGOTERM_EXPORT_TEST", export.read_text())
+                app.focus_term(first)
+                # Build the actual palette and library dialogs, then cancel
+                # them from the GTK main loop without simulating a user command.
+                def cancel_dialog():
+                    for window in Gtk.Window.list_toplevels():
+                        if isinstance(window, Gtk.Dialog) and window.get_visible():
+                            window.response(Gtk.ResponseType.CANCEL)
+                    return False
+                GLib.timeout_add(100, cancel_dialog)
+                app.command_palette()
+                GLib.timeout_add(100, cancel_dialog)
+                app.manage_library("profiles")
+                app.refresh_sessions(force=True)
+                self.assertEqual(len(app.session_list.get_children()), len(app.panes))
                 while Gtk.events_pending():
                     Gtk.main_iteration()
                 # Optional screenshot from the real Linux GTK job.
@@ -228,7 +280,7 @@ class MingoTermTests(unittest.TestCase):
                     import time
                     app.window.present()
                     # Exercise the actual PTY input/output path before capturing.
-                    app.active().feed_child(b"printf 'MingoTerm 0.2.0\\n'; pwd\n")
+                    app.active().feed_child(b"printf 'MingoTerm 0.3.0\\n'; pwd\n")
                     deadline = time.monotonic() + 0.6
                     while time.monotonic() < deadline:
                         while Gtk.events_pending():
