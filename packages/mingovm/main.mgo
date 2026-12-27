@@ -604,6 +604,47 @@ ritual install_template() {
     message("Machine ready for installation. Click Start.")
 }
 
+
+ritual clone_disk_machine() {
+    vibe old = selected_profile()
+    when old == ghost || active(old) { message("Select a powered-off machine."); drop ghost }
+    when headcount(profiles) >= 250 { message("Machine library limit reached."); drop ghost }
+    when old.disk == "" || !host.is_file(old.disk) || disk_in_use(old) { message("Select an available virtual disk."); drop ghost }
+    vibe tool = process.which("qemu-img")
+    when tool == "" { message("Install qemu-utils."); drop ghost }
+    vibe p = json_parse(json_stringify(old))
+    p.id = slice(replace(uuid(),"-",""),0,12)
+    p.name = slice(old.name+" clone",0,80)
+    p.disk = datastore.path(p.id+".qcow2")
+    p.format = "qcow2"
+    when host.exists(p.disk) { message("Destination already exists."); drop ghost }
+    when !gui.confirm("Clone virtual machine","Create an independent copy of "+old.name+"? Large disks may take several minutes.") { drop ghost }
+    vibe r = process.run([tool,"convert","-f",old.format,"-O","qcow2",old.disk,p.disk],600)
+    when !r.ok { message("Clone failed: "+r.error+"; partial disk may remain at "+p.disk); drop ghost }
+    push(profiles,p)
+    when !persist() { profiles = slice(profiles,0,headcount(profiles)-1); message("Clone disk retained at "+p.disk); drop ghost }
+    refresh()
+    select_index(headcount(profiles)-1)
+    message("Independent machine cloned.")
+}
+ritual inspect_disk() {
+    vibe p = selected_profile()
+    when p == ghost || p.disk == "" || !host.is_file(p.disk) { message("Select a machine with a disk."); drop ghost }
+    when active(p) || disk_in_use(p) { message("Power off the machine before inspecting its disk."); drop ghost }
+    vibe tool = process.which("qemu-img")
+    when tool == "" { message("Install qemu-utils."); drop ghost }
+    vibe r = process.run([tool,"info","-f",p.format,"--output=json",p.disk],30)
+    ui.logs.set(r.out+"\n"+r.err)
+    when r.ok { message("Disk information available in Diagnostics / Logs.") } nah { message(r.error) }
+}
+ritual eject_iso() {
+    vibe p = selected_profile()
+    when p == ghost || active(p) { message("Power off the machine first."); drop ghost }
+    ui.iso.set("")
+    ui.boot.set("disk")
+    save_machine()
+}
+
 ritual show_window() {
     ui.win = gui.window("MingoVM — Virtual Machine Manager",1080,720)
     ui.win.minsize(880,610)
@@ -624,6 +665,7 @@ ritual show_window() {
     left.label("Virtual machines")
     ui.table = left.table(["Name","Architecture","State"],select_machine,[145,85,95])
     left.button("Refresh status",query_vm)
+    left.button("Clone with disk…",clone_disk_machine)
     left.button("Host diagnostics",show_doctor)
     vibe tabs = right.tabs()
     vibe catalog = tabs.add("OS catalog")
@@ -658,6 +700,9 @@ ritual show_window() {
     ui.format = r.combo(["qcow2","raw","vmdk","vdi"],"qcow2",10)
     r.button("Create QCOW2…",create_disk)
     ui.iso = file_field(disks,"ISO",choose_iso)
+    r = disks.row()
+    r.button("Inspect disk",inspect_disk)
+    r.button("Eject ISO",eject_iso)
     r = disks.row()
     r.label("Boot order (x86)")
     ui.boot = r.combo(["disk","iso"],"disk",10)
