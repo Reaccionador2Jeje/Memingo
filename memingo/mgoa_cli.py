@@ -11,7 +11,7 @@ from .auth import AuthError, login as atdev_login, logout as atdev_logout, user_
 from .mgoa import (
     PackageError, add_package, install_project, list_installed, package_info,
     publish_package, publish_to_atdev, publish_to_mirror, remove_package, search_registry,
-    install_app, list_apps, remove_app,
+    install_app, list_apps, remove_app, audit_project, restore_offline,
 )
 
 
@@ -48,6 +48,12 @@ def main(argv=None):
     install_parser.add_argument("--project", default=".", help="Project directory when no package is specified")
     install_parser.add_argument("--system", action="store_true", help="Install commands for all users under /usr/local (requires root)")
     install_parser.add_argument("--registry", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+
+    install_parser.add_argument("--offline", action="store_true", help="Restore locked dependencies from local cache")
+    audit_parser = subparsers.add_parser("audit", help="Check installed package integrity")
+    audit_parser.add_argument("--project", default=".")
+    restore_parser = subparsers.add_parser("restore", help="Restore verified packages from cache")
+    restore_parser.add_argument("--project", default=".")
 
     update_parser = subparsers.add_parser("update", help="Update project dependencies")
     update_parser.add_argument("directory", nargs="?", default=".")
@@ -220,6 +226,16 @@ def main(argv=None):
             installed = add_package(args.project, args.spec, args.registry)
             heading("Package installed")
             success(f"{installed['name']}@{installed['version']}")
+            return 0
+        if args.command == "audit":
+            results = audit_project(args.project)
+            table(["package", "integrity"], [[r["name"], r["status"]] for r in results])
+            return 1 if any(r["status"] != "ok" for r in results) else 0
+        if args.command == "restore" or (args.command == "install" and args.offline):
+            if args.command == "install" and (args.spec or args.system):
+                raise PackageError("--offline is only supported for project dependencies")
+            restored = restore_offline(args.project)
+            success(f"{len(restored)} package(s) restored from cache")
             return 0
         if args.command == "install":
             if args.spec:
