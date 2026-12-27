@@ -2,7 +2,7 @@
 set -eu
 
 REPO="Reaccionador2Jeje/Memingo"
-BRANCH="main"
+BRANCH="${MEMINGO_BRANCH:-v1-runtime}"
 ARCHIVE_URL="https://github.com/${REPO}/archive/refs/heads/${BRANCH}.tar.gz"
 
 info() { printf '[Memingo] %s\n' "$*"; }
