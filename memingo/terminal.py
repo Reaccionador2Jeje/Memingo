@@ -328,6 +328,7 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
             self.session_signature = None
             self.zoomed = []
             self.zoomed_term = None
+            self.closing = False
             self.window = Gtk.Window(title=settings["title"])
             self.window.set_default_size(settings["width"], settings["height"])
             self.window.set_icon_name("utilities-terminal")
@@ -545,7 +546,7 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
             sections.append_page(places, Gtk.Label(label="Places"))
 
             sessions = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-            self.session_count = Gtk.Label(label="Sessions", xalign=0)
+            self.session_count = Gtk.Label(label="Sessions", xalign=0, margin_start=5)
             sessions.pack_start(self.session_count, False, False, 3)
             session_scroll = Gtk.ScrolledWindow()
             session_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -719,13 +720,14 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
                 self.notify("Select a command first.")
 
         def refresh_sessions(self, force=False):
-            if not hasattr(self, "notebook"):
+            if self.closing or not hasattr(self, "notebook"):
                 return
             active = self.active()
             ordered = sorted(self.panes, key=lambda t: self.notebook.page_num(self.panes[t]["page"]))
+            paths = {t: self.term_directory(t) for t in ordered}
             signature = tuple((id(t), t == active, self.panes[t]["alive"], self.panes[t].get("exit_code"),
                                self.tab_names.get(self.panes[t]["page"], ""), self.panes[t].get("profile"),
-                               self.term_directory(t)) for t in ordered)
+                               paths[t]) for t in ordered)
             if not force and signature == self.session_signature:
                 return
             self.session_signature = signature
@@ -742,18 +744,21 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
                 labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
                 title = self.tab_names.get(info["page"]) or info.get("session_name") or os.path.basename(info["shell"])
                 tab = self.notebook.page_num(info["page"]) + 1
-                line = Gtk.Label(label=f"{tab}. {title}", xalign=0)
-                detail = Gtk.Label(label=f"{info.get('profile', 'Default')} · {self.term_directory(term)}", xalign=0)
+                siblings = [t for t in ordered if self.panes[t]["page"] == info["page"]]
+                number = f"{tab}.{siblings.index(term)+1}" if len(siblings) > 1 else str(tab)
+                line = Gtk.Label(label=f"{number} · {title}", xalign=0)
+                detail = Gtk.Label(label=f"{info.get('profile', 'Default')} · {paths[term]}", xalign=0)
                 detail.get_style_context().add_class("dim-label")
                 for widget in (line, detail):
                     widget.set_ellipsize(Pango.EllipsizeMode.END)
                     labels.pack_start(widget, False, False, 0)
                 panel.pack_start(labels, True, True, 0)
-                state = Gtk.Label(label="●" if info["alive"] else "×")
+                state = Gtk.Label()
+                state.set_markup('<span foreground="#26834b">●</span>' if info["alive"] else '<span foreground="#b45b27">×</span>')
                 state.set_tooltip_text("Running" if info["alive"] else f"Exited: {info.get('exit_code', '?')}")
                 panel.pack_end(state, False, False, 0)
                 row.add(panel)
-                row.set_tooltip_text(f"{title}\n{self.term_directory(term)}\nPID: {info.get('pid') or '—'}")
+                row.set_tooltip_text(f"{title}\n{paths[term]}\nPID: {info.get('pid') or '—'}")
                 self.session_list.add(row)
                 if term == active:
                     active_row = row
@@ -1261,9 +1266,9 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
         def term_directory(self, term):
             if term in self.panes:
                 info = self.panes[term]
-                if info.get("kind") == "ssh":
+                if info.get("kind") == "ssh" or self.closing:
                     return info["cwd"]
-                uri = term.get_current_directory_uri()
+                uri = term.get_current_directory_uri() if term.get_realized() and not term.in_destruction() else None
                 if uri:
                     try:
                         path, host = GLib.filename_from_uri(uri)
@@ -1354,6 +1359,7 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
             term.connect("window-title-changed", self.refresh_title)
             term.connect("size-allocate", lambda t, *_: self.update_status(t))
             term.connect("child-exited", self.on_exit)
+            term.connect("destroy", self.on_terminal_destroy)
             term.connect("button-press-event", self.context_menu)
             self.spawn_shell(term, cwd)
             return term, box
@@ -1623,9 +1629,19 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
             return result
 
         def on_close(self, *_):
-            return any(p["alive"] for p in self.panes.values()) and not self.confirm("Close all running sessions?")
+            if any(p["alive"] for p in self.panes.values()) and not self.confirm("Close all running sessions?"):
+                return True
+            self.closing = True
+            return False
+
+        def on_terminal_destroy(self, term):
+            self.panes.pop(term, None)
+            if self.focus == term:
+                self.focus = None
 
         def on_destroy(self, *_):
+            self.closing = True
+            self.panes.clear()
             if self.timer:
                 GLib.source_remove(self.timer)
                 self.timer = None
@@ -1635,7 +1651,7 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
                 Gtk.main_quit()
 
         def on_exit(self, term, status):
-            if term in self.panes:
+            if not self.closing and term in self.panes:
                 info = self.panes[term]
                 info["cwd"] = self.term_directory(term)
                 info["alive"], info["pid"] = False, None
@@ -1648,12 +1664,16 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
                 self.refresh_sessions(force=True)
 
         def on_focus(self, term, _event):
+            if self.closing or term not in self.panes:
+                return False
             self.focus = term
             self.refresh_title(term)
             self.refresh_sessions()
             return False
 
         def on_switch(self, _nb, page, _index):
+            if self.closing:
+                return
             if self.zoomed_term is not None and self.panes.get(self.zoomed_term, {}).get("page") != page:
                 self.unzoom()
             self.focus = next((t for t, p in self.panes.items() if p["page"] == page), None)
@@ -1661,11 +1681,11 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
                 self.refresh_title(self.focus)
 
         def refresh_title(self, term):
-            if term not in self.panes:
+            if self.closing or term not in self.panes or term.in_destruction():
                 return
             info = self.panes[term]
             custom = self.tab_names.get(info["page"], "")
-            title = (custom or term.get_window_title() or os.path.basename(self.term_directory(term)) or "/").replace("\n", " ")[:80]
+            title = (custom or (term.get_window_title() if term.get_realized() else None) or os.path.basename(self.term_directory(term)) or "/").replace("\n", " ")[:80]
             label = self.tab_labels.get(info["page"])
             if label:
                 label.set_text(title)
@@ -1675,7 +1695,7 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
             self.update_status(term)
 
         def update_status(self, term):
-            if term == self.active() and term in self.panes:
+            if not self.closing and term == self.active() and term in self.panes and not term.in_destruction():
                 info = self.panes[term]
                 state = os.path.basename(info["shell"]) if info["alive"] else f"Exit {info.get('exit_code', '?')}"
                 self.status.set_text(f"{info.get('profile', 'Default')}  |  {state}  |  {term.get_column_count()} × {term.get_row_count()}")
@@ -1687,6 +1707,8 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
                 self.path_label.set_tooltip_text(path)
 
         def tick(self):
+            if self.closing:
+                return False
             term = self.active()
             if term:
                 self.refresh_title(term)
@@ -1845,7 +1867,7 @@ def main(argv=None):
             return 1
         application = argparse.ArgumentParser(prog="mingoterm", description="Native Memingo terminal emulator")
         application.add_argument("--version", action="version", version=f"MingoTerm {defaults['app_version']}")
-        application.add_argument("--working-directory", "-d")
+        application.add_argument("--working-directory", "--cwd", "-d")
         application.add_argument("--shell")
         application.add_argument("--theme", choices=list(THEMES))
         application.add_argument("--profile", help="Open a local terminal profile")
@@ -1853,15 +1875,18 @@ def main(argv=None):
         mode.add_argument("--restore-workspace", action="store_true", help="Restore the quick workspace")
         mode.add_argument("--workspace", help="Open a named workspace")
         mode.add_argument("--connect", help="Open a saved SSH connection")
-        mode.add_argument("--execute", nargs=argparse.REMAINDER, help="Run a program and arguments directly in a new PTY")
+        mode.add_argument("--execute", "-e", nargs=argparse.REMAINDER, help="Run a program and arguments directly in a new PTY")
         mode.add_argument("--list-profiles", action="store_true")
         mode.add_argument("--list-workspaces", action="store_true")
         mode.add_argument("--list-connections", action="store_true")
         mode.add_argument("--list-snippets", action="store_true")
         app_args = args.app_args[1:] if args.app_args[:1] == ["--"] else args.app_args
         parsed = application.parse_args(app_args)
-        if parsed.execute is not None and not parsed.execute:
-            application.error("--execute requires a program")
+        if parsed.execute is not None:
+            if parsed.execute[:1] == ["--"]:
+                parsed.execute = parsed.execute[1:]
+            if not parsed.execute:
+                application.error("--execute requires a program")
         for flag, category in (("list_profiles", "profiles"), ("list_workspaces", "workspaces"),
                                ("list_connections", "connections"), ("list_snippets", "snippets")):
             if getattr(parsed, flag):
