@@ -76,6 +76,10 @@ def package_record(package_directory, base_url):
             }
         },
     }
+    if executables:
+        record["versions"][version]["executables"] = executables
+    if isinstance(manifest.get("desktop"), dict):
+        record["desktop"] = manifest["desktop"]
     for key in ("license", "homepage", "repository"):
         if package.get(key):
             record[key] = str(package[key])
@@ -148,3 +152,4 @@ def main(argv=None):
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

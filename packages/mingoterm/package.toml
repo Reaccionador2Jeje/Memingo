@@ -1,0 +1,21 @@
+[package]
+type = "application"
+name = "mingoterm"
+version = "0.1.0"
+entry = "main.mgo"
+description = "Native GTK terminal emulator with tabs, split panes, profiles and real PTY sessions"
+license = "BSD-3-Clause"
+homepage = "https://github.com/Reaccionador2Jeje/Memingo"
+
+[dependencies]
+
+[executables]
+mingoterm = "cli.mgo"
+
+[desktop]
+name = "MingoTerm"
+exec = "mingoterm"
+icon = "mingoterm.svg"
+category = "System"
+comment = "Terminal emulator for Linux"
+backend = "gtk3-vte"
