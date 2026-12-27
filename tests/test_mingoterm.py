@@ -28,6 +28,16 @@ class MingoTermTests(unittest.TestCase):
             self.assertEqual(args, ["--shell", "/bin/bash"])
         self.assertEqual(main(["check", str(PACKAGE)]), 0)
 
+    def test_default_catalog_falls_back_to_versioned_curated_registry(self):
+        from memingo import mgoa
+        stale = {"approved": {"packages": {"old": {"latest": "0.1.0"}}}}
+        fresh = {"approved": {"packages": {"mingoterm": {"latest": "0.1.0"}}}}
+        with patch("memingo.mgoa._load_registry", side_effect=[stale, fresh]):
+            url, packages, approved = mgoa._catalog(mgoa.DEFAULT_REGISTRY, "mingoterm")
+            self.assertEqual(url, mgoa.CURATED_RAW_INDEX)
+            self.assertIn("mingoterm", packages)
+            self.assertTrue(approved)
+
     def test_local_relative_import_is_confined_to_project(self):
         with tempfile.TemporaryDirectory() as td:
             parent = Path(td)
@@ -70,6 +80,10 @@ class MingoTermTests(unittest.TestCase):
                 desktop = data_home / "applications" / "mgoa-mingoterm.desktop"
                 self.assertTrue(os.access(wrapper, os.X_OK))
                 self.assertTrue(desktop.is_file())
+                validator = shutil.which("desktop-file-validate")
+                if validator:
+                    validation = subprocess.run([validator, str(desktop)], text=True, capture_output=True)
+                    self.assertEqual(validation.returncode, 0, validation.stdout + validation.stderr)
                 text = desktop.read_text()
                 self.assertIn(f'Exec="{wrapper}"', text)
                 self.assertIn("Terminal=false", text)

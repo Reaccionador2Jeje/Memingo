@@ -4,6 +4,8 @@ on:
     branches: [v1-runtime]
   pull_request:
   workflow_dispatch:
+env:
+  PYTHONUTF8: "1"
 jobs:
   runtime:
     strategy:

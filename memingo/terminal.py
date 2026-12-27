@@ -136,7 +136,7 @@ def create_application(defaults, initial_cwd=None, shell_override=None):
             self.window.set_default_size(settings["width"], settings["height"])
             self.window.set_icon_name("utilities-terminal")
             self.window.connect("delete-event", self.on_close)
-            self.window.connect("destroy", lambda *_: Gtk.main_quit())
+            self.window.connect("destroy", lambda *_: Gtk.main_quit() if Gtk.main_level() else None)
             self.root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             self.window.add(self.root)
             self.accels = Gtk.AccelGroup()

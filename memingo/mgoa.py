@@ -20,6 +20,8 @@ from .config import DEFAULT_LOCKFILE, DEFAULT_MANIFEST, DEFAULT_REGISTRY
 
 LOCKFILE = DEFAULT_LOCKFILE
 MANIFEST = DEFAULT_MANIFEST
+CURATED_RAW_INDEX = "https://raw.githubusercontent.com/Reaccionador2Jeje/Memingo/main/site/mgoa/index.json"
+CURATED_PAGES_PACKAGES = "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/"
 
 _NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 _VERSION_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$")
@@ -227,6 +229,14 @@ def _load_registry(registry_url=None):
         raise PackageError(f"Could not access package registry {url}: {error}")
     if not isinstance(data, dict):
         raise PackageError(f"Package registry returned an invalid document: {url}")
+    if url == CURATED_RAW_INDEX:
+        approved = data.get("approved", {}).get("packages", {})
+        for name, record in approved.items():
+            for version, release in record.get("versions", {}).items():
+                filename = f"{name}-{version}.zip"
+                if (re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*\.zip", filename)
+                        and release.get("archive") == CURATED_PAGES_PACKAGES + filename):
+                    release["archive"] = urljoin(CURATED_RAW_INDEX, "packages/" + filename)
     return data
 
 
@@ -259,6 +269,23 @@ def _registry_packages(registry):
     if approved_packages:
         return approved_packages, True
     return community_packages, False
+
+
+def _catalog(registry_url=None, name=None):
+    """Use the official version-controlled curated catalog if Pages is stale."""
+    url = _registry_url(registry_url)
+    try:
+        packages, approved = _registry_packages(_load_registry(url))
+    except PackageError:
+        if url != DEFAULT_REGISTRY:
+            raise
+        url = CURATED_RAW_INDEX
+        packages, approved = _registry_packages(_load_registry(url))
+    if name and name not in packages and url == DEFAULT_REGISTRY:
+        mirror, mirror_approved = _registry_packages(_load_registry(CURATED_RAW_INDEX))
+        if name in mirror:
+            return CURATED_RAW_INDEX, mirror, mirror_approved
+    return url, packages, approved
 
 
 def _verify_archive_digest(expected, actual, label):
@@ -347,9 +374,7 @@ def resolve_package(spec, registry_url=None):
     if _is_url(package_name):
         return _resolve_archive_url(package_name)
 
-    registry_url = _registry_url(registry_url)
-    registry = _load_registry(registry_url)
-    packages, approved_registry = _registry_packages(registry)
+    registry_url, packages, approved_registry = _catalog(registry_url, package_name)
     if package_name not in packages:
         raise PackageError(f"Package '{package_name}' is not available in {registry_url}")
     package_record = packages[package_name]
@@ -381,12 +406,19 @@ def resolve_package(spec, registry_url=None):
 
     temporary = Path(tempfile.mkdtemp(prefix="mgoa-"))
     archive = temporary / "package.zip"
-    digest = _download(archive_url, archive)
-    _verify_archive_digest(
-        release.get("sha256") or release.get("integrity"),
-        digest,
-        f"{package_name}@{requested}",
-    )
+    try:
+        digest = _download(archive_url, archive)
+        _verify_archive_digest(
+            release.get("sha256") or release.get("integrity"),
+            digest,
+            f"{package_name}@{requested}",
+        )
+    except PackageError:
+        if (registry_url == DEFAULT_REGISTRY and archive_url.startswith(CURATED_PAGES_PACKAGES)
+                and package_record.get("approved", approved_registry) is True):
+            shutil.rmtree(temporary, ignore_errors=True)
+            return resolve_package(f"{package_name}@{requested}", CURATED_RAW_INDEX)
+        raise
     _safe_extract(archive, temporary / "extracted")
     approval = release.get("approved", package_record.get("approved", approved_registry))
     return ResolvedPackage(
@@ -780,8 +812,7 @@ def remove_app(name, system=False):
 
 
 def search_registry(query="", registry_url=None):
-    registry = _load_registry(registry_url)
-    packages, approved_registry = _registry_packages(registry)
+    registry_url, packages, approved_registry = _catalog(registry_url)
     query = query.lower()
     matches = []
     for name, record in packages.items():
@@ -800,14 +831,14 @@ def search_registry(query="", registry_url=None):
             "approved": approval is True,
             "source": "approved" if approval is True else "community",
         })
+    if query and not matches and registry_url == DEFAULT_REGISTRY:
+        return search_registry(query, CURATED_RAW_INDEX)
     return matches
 
 
 def package_info(name, registry_url=None):
     name = _validate_package_name(name)
-    registry_url = _registry_url(registry_url)
-    registry = _load_registry(registry_url)
-    packages, approved_registry = _registry_packages(registry)
+    registry_url, packages, approved_registry = _catalog(registry_url, name)
     if name not in packages:
         raise PackageError(f"Package '{name}' is not available in {registry_url}")
     record = packages[name]
