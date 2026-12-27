@@ -101,8 +101,8 @@ class BytecodeFunction(MemingoFunction):
         return check_type(self.declaration.name, self.vm.execute(self.code, env), self.declaration.return_type)
 
 class VM:
-    def __init__(self, project_directory=".", max_steps=1000000):
-        self.interpreter = Interpreter(project_directory)
+    def __init__(self, project_directory=".", max_steps=1000000, program_arguments=None):
+        self.interpreter = Interpreter(project_directory, program_arguments=program_arguments)
         self.max_steps = max_steps
         self.steps = 0
 
@@ -202,3 +202,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

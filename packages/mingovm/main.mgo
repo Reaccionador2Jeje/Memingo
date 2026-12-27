@@ -1,0 +1,656 @@
+# MingoVM. All VM policy, argument generation, UI, storage schema and QMP
+# commands are Memingo bytecode. QEMU is the external virtualization engine.
+vibe architectures = {
+    x86_64: {machine: "q35", cpu: "max", gpu: "default", cd: "ide"},
+    i386: {machine: "pc", cpu: "max", gpu: "default", cd: "ide"},
+    aarch64: {machine: "virt", cpu: "cortex-a57", gpu: "virtio", cd: "scsi"},
+    arm: {machine: "virt", cpu: "cortex-a15", gpu: "virtio", cd: "scsi"},
+    riscv64: {machine: "virt", cpu: "rv64", gpu: "virtio", cd: "scsi"},
+    ppc64: {machine: "pseries", cpu: "power9", gpu: "default", cd: "scsi"}
+}
+vibe profiles = []
+vibe handles = {}
+vibe states = {}
+vibe selected = -1
+vibe datastore = ghost
+vibe ui = {}
+vibe presenting = cringe
+
+ritual result(ok, error) {
+    drop {ok: ok, error: error}
+}
+
+ritual numeric(text, fallback) {
+    vibe t = trim(text)
+    when headcount(t) == 0 || headcount(t) > 7 { drop fallback }
+    vibe i = 0
+    grind i < headcount(t) {
+        when !contains("0123456789", slice(t, i, i + 1)) { drop fallback }
+        i = i + 1
+    }
+    drop parse_int(t)
+}
+
+ritual safe_id(id) {
+    when whatkind(id) != "caption" || headcount(id) != 12 { drop cringe }
+    vibe i = 0
+    grind i < 12 {
+        when !contains("0123456789abcdef", slice(id,i,i+1)) { drop cringe }
+        i = i+1
+    }
+    drop based
+}
+
+ritual new_profile(name, id) {
+    drop {id: id, name: name, arch: "x86_64", ram: 1024, cores: 1, accel: "auto",
+          disk: "", format: "qcow2", iso: "", firmware: "", kernel: "", initrd: "",
+          cmdline: "", network: based, boot: "disk", display: "gtk"}
+}
+
+ritual native_arch(arch, h) {
+    when h == arch { drop based }
+    when h == "x86_64" && arch == "i386" { drop based }
+    when h == "amd64" && arch == "x86_64" { drop based }
+    when h == "arm64" && arch == "aarch64" { drop based }
+    when h == "ppc64le" && arch == "ppc64" { drop based }
+    drop cringe
+}
+
+ritual acceleration(p, h, kvm) {
+    vibe available = native_arch(p.arch, h) && kvm
+    when p.accel == "kvm" {
+        when available { drop "kvm" }
+        drop ""
+    }
+    when p.accel == "auto" && available { drop "kvm" }
+    drop "tcg"
+}
+
+ritual validate(p) {
+    when !starts_with(json_stringify(p),"{") { drop "Invalid machine profile." }
+    vibe required = keys(new_profile("","012345abcdef"))
+    vibe i = 0
+    grind i < headcount(required) {
+        when !contains(keys(p),required[i]) { drop "Missing machine setting: "+required[i] }
+        i = i+1
+    }
+    vibe captions = ["id","name","arch","accel","disk","format","iso","firmware","kernel","initrd","cmdline","boot","display"]
+    i = 0
+    grind i < headcount(captions) {
+        when whatkind(p[captions[i]]) != "caption" { drop "Invalid text setting: "+captions[i] }
+        i = i+1
+    }
+    when whatkind(p.ram) != "whole" || whatkind(p.cores) != "whole" || whatkind(p.network) != "based-or-cringe" { drop "Invalid resource settings." }
+    when floor(p.ram) != p.ram || floor(p.cores) != p.cores { drop "RAM and CPU counts must be integers." }
+    when !safe_id(p.id) { drop "Invalid machine identifier." }
+    when headcount(trim(p.name)) == 0 || headcount(p.name) > 80 { drop "Name must contain 1–80 characters." }
+    when !contains(keys(architectures), p.arch) { drop "Unsupported architecture." }
+    when p.ram < 128 || p.ram > 32768 { drop "RAM must be 128–32768 MiB." }
+    when p.cores < 1 || p.cores > 32 { drop "vCPU count must be 1–32." }
+    when !contains(["auto","kvm","tcg"], p.accel) { drop "Invalid accelerator." }
+    when !contains(["qcow2","raw"], p.format) { drop "Invalid disk format." }
+    when !contains(["disk","iso"], p.boot) { drop "Invalid boot order." }
+    when !contains(["gtk","sdl","none"], p.display) { drop "Invalid display." }
+    drop ""
+}
+
+ritual escaped(value) { drop replace(value, ",", ",,") }
+
+ritual drive_args(args, disk, format) {
+    when disk != "" {
+        push(args, "-drive")
+        push(args, "file=" + escaped(disk) + ",format=" + format + ",if=virtio")
+    }
+}
+
+ritual build_argv(p, binary, accelerator, socket) {
+    vibe spec = architectures[p.arch]
+    vibe args = [binary, "-name", escaped(p.name), "-machine", spec.machine,
+                 "-accel", accelerator, "-m", ""+p.ram, "-smp", ""+p.cores,
+                 "-qmp", "unix:" + escaped(socket) + ",server=on,wait=off",
+                 "-display", p.display, "-monitor", "none"]
+    when accelerator == "kvm" { push(args, "-cpu"); push(args, "host") } nah { push(args, "-cpu"); push(args, spec.cpu) }
+    drive_args(args,p.disk,p.format)
+    when p.display != "none" && spec.gpu == "virtio" {
+        push(args,"-device"); push(args,"virtio-gpu-pci")
+        push(args,"-device"); push(args,"qemu-xhci")
+        push(args,"-device"); push(args,"usb-kbd")
+        push(args,"-device"); push(args,"usb-tablet")
+    }
+    when p.iso != "" {
+        when spec.cd == "ide" {
+            push(args,"-drive")
+            push(args,"file="+escaped(p.iso)+",media=cdrom,readonly=on,format=raw")
+        } nah {
+            push(args,"-device"); push(args,"virtio-scsi-pci,id=scsi0")
+            push(args,"-drive"); push(args,"file="+escaped(p.iso)+",media=cdrom,if=none,id=cd0,readonly=on,format=raw")
+            push(args,"-device"); push(args,"scsi-cd,drive=cd0,bus=scsi0.0")
+        }
+    }
+    when p.arch == "x86_64" || p.arch == "i386" {
+        push(args,"-boot")
+        when p.boot == "iso" { push(args,"order=d,menu=on") } nah { push(args,"order=c,menu=on") }
+    }
+    when p.network {
+        push(args,"-netdev"); push(args,"user,id=net0")
+        push(args,"-device"); push(args,"virtio-net-pci,netdev=net0")
+    } nah { push(args,"-nic"); push(args,"none") }
+    when p.firmware != "" { push(args,"-bios"); push(args,p.firmware) }
+    when p.kernel != "" {
+        push(args,"-kernel"); push(args,p.kernel)
+        when p.initrd != "" { push(args,"-initrd"); push(args,p.initrd) }
+        when p.cmdline != "" { push(args,"-append"); push(args,p.cmdline) }
+    }
+    drop args
+}
+
+ritual self_test() {
+    vibe p = new_profile("Test", "012345abcdef")
+    p.disk = "/tmp/a,b.qcow2"
+    vibe args = build_argv(p,"qemu-system-x86_64","tcg","/tmp/test.sock")
+    drop validate(p) == "" && contains(args,"file=/tmp/a,,b.qcow2,format=qcow2,if=virtio") && acceleration(p,"x86_64",based) == "kvm" && acceleration(p,"aarch64",based) == "tcg" && headcount(keys(architectures)) == 6 && numeric(" 2048 ",0) == 2048 && numeric("12x",0) == 0
+}
+
+# QMP framing. No QEMU-specific Python code is used by MingoVM.
+ritual qmp_reply(connection) {
+    vibe i = 0
+    grind i < 24 {
+        vibe line = connection.read()
+        when !line.ok { drop {ok: cringe, error: line.error, value: ghost} }
+        vibe obj = json_parse(line.text)
+        when contains(keys(obj),"error") {
+            drop {ok: cringe, error: json_stringify(obj.error), value: ghost}
+        }
+        when contains(keys(obj),"return") { drop {ok: based, error: "", value: obj["return"]} }
+        i = i+1
+    }
+    drop {ok: cringe, error: "QMP reply limit reached", value: ghost}
+}
+
+ritual qmp(path, command, parameters) {
+    vibe connection = ipc.unix(path,0.7)
+    when !connection.ok { drop {ok: cringe, error: connection.error, value: ghost} }
+    vibe greeting = connection.read()
+    when !greeting.ok {
+        connection.close()
+        drop {ok: cringe, error: greeting.error, value: ghost}
+    }
+    vibe sent = connection.send(json_stringify({execute: "qmp_capabilities"}))
+    when !sent.ok { connection.close(); drop {ok: cringe, error: sent.error, value: ghost} }
+    vibe enabled = qmp_reply(connection)
+    when !enabled.ok { connection.close(); drop enabled }
+    sent = connection.send(json_stringify({execute: command, arguments: parameters}))
+    when !sent.ok { connection.close(); drop {ok: cringe, error: sent.error, value: ghost} }
+    vibe reply = qmp_reply(connection)
+    connection.close()
+    drop reply
+}
+
+ritual vm_socket(p) { drop datastore.runtime(p.id + ".sock") }
+ritual vm_log(p) { drop p.id + ".log" }
+
+ritual active(p) {
+    when contains(keys(handles),p.id) {
+        when handles[p.id].running() { drop based }
+        delete_key(handles,p.id)
+    }
+    when host.exists(vm_socket(p)) {
+        vibe reply = qmp(vm_socket(p),"query-status",{})
+        drop reply.ok
+    }
+    drop cringe
+}
+
+ritual selected_profile() {
+    when selected < 0 || selected >= headcount(profiles) { drop ghost }
+    drop profiles[selected]
+}
+
+ritual message(text) { ui.status.set(text) }
+
+ritual persist() {
+    vibe saved = datastore.write("machines.json",profiles)
+    when !saved.ok { message(saved.error); drop cringe }
+    drop based
+}
+
+ritual label_state(p) {
+    when contains(keys(handles),p.id) {
+        when handles[p.id].running() {
+            when contains(keys(states),p.id) { drop states[p.id] }
+            drop "Starting"
+        }
+        vibe code = handles[p.id].poll()
+        delete_key(handles,p.id)
+        when code != 0 { drop "Exited ("+code+")" }
+    }
+    when host.exists(vm_socket(p)) {
+        when contains(keys(states),p.id) { drop states[p.id] }
+        drop "Reconnect"
+    }
+    delete_key(states,p.id)
+    drop "Powered off"
+}
+
+ritual refresh() {
+    vibe rows = []
+    vibe i = 0
+    grind i < headcount(profiles) {
+        vibe p = profiles[i]
+        push(rows,[p.name,p.arch,label_state(p)])
+        i = i+1
+    }
+    ui.table.set(rows)
+}
+
+ritual select_machine(index) {
+    when presenting || index < 0 || index >= headcount(profiles) { drop ghost }
+    selected = index
+    vibe p = profiles[index]
+    ui.name.set(p.name)
+    ui.arch.set(p.arch)
+    ui.ram.set(""+p.ram)
+    ui.cores.set(""+p.cores)
+    ui.accel.set(p.accel)
+    ui.disk.set(p.disk)
+    ui.format.set(p.format)
+    ui.iso.set(p.iso)
+    ui.firmware.set(p.firmware)
+    ui.kernel.set(p.kernel)
+    ui.initrd.set(p.initrd)
+    ui.cmdline.set(p.cmdline)
+    ui.network.set(p.network)
+    ui.boot.set(p.boot)
+    ui.display.set(p.display)
+    ui.logs.set(datastore.tail(vm_log(p)))
+    message(p.name + " — " + label_state(p))
+}
+
+ritual select_index(index) {
+    presenting = based
+    ui.table.select(index)
+    presenting = cringe
+    select_machine(index)
+}
+
+ritual current_form() {
+    vibe old = selected_profile()
+    when old == ghost { drop ghost }
+    drop {id: old.id, name: trim(ui.name.get()), arch: ui.arch.get(),
+        ram: numeric(ui.ram.get(),0), cores: numeric(ui.cores.get(),0), accel: ui.accel.get(),
+        disk: trim(ui.disk.get()), format: ui.format.get(), iso: trim(ui.iso.get()),
+        firmware: trim(ui.firmware.get()), kernel: trim(ui.kernel.get()), initrd: trim(ui.initrd.get()),
+        cmdline: trim(ui.cmdline.get()), network: ui.network.get(), boot: ui.boot.get(), display: ui.display.get()}
+}
+
+ritual save_machine() {
+    vibe old = selected_profile()
+    when old == ghost { message("Select or create a machine first."); drop cringe }
+    when active(old) { message("Stop the virtual machine before changing its hardware."); drop cringe }
+    vibe p = current_form()
+    vibe err = validate(p)
+    when err != "" { message(err); drop cringe }
+    profiles[selected] = p
+    when !persist() { profiles[selected] = old; drop cringe }
+    refresh()
+    message("Saved " + p.name)
+    drop based
+}
+
+ritual add_machine() {
+    when headcount(profiles) >= 250 { message("Machine library limit reached."); drop ghost }
+    vibe name = trim(gui.prompt("New virtual machine","Machine name","New machine"))
+    when name == "" { drop ghost }
+    when headcount(name) > 80 { message("Name is too long."); drop ghost }
+    vibe id = slice(replace(uuid(),"-",""),0,12)
+    vibe p = new_profile(name,id)
+    push(profiles,p)
+    when !persist() { profiles = slice(profiles,0,headcount(profiles)-1); drop ghost }
+    refresh()
+    select_index(headcount(profiles)-1)
+}
+
+ritual duplicate_machine() {
+    when headcount(profiles) >= 250 { message("Machine library limit reached."); drop ghost }
+    vibe old = selected_profile()
+    when old == ghost { drop ghost }
+    vibe p = json_parse(json_stringify(old))
+    p.id = slice(replace(uuid(),"-",""),0,12)
+    p.name = slice(old.name+" copy",0,80)
+    # Deliberately do not share an existing writable disk with the original.
+    p.disk = ""
+    push(profiles,p)
+    when !persist() { profiles = slice(profiles,0,headcount(profiles)-1); drop ghost }
+    refresh()
+    select_index(headcount(profiles)-1)
+}
+
+ritual remove_machine() {
+    vibe p = selected_profile()
+    when p == ghost { drop ghost }
+    when active(p) { message("Stop the machine first."); drop ghost }
+    when !gui.confirm("Remove machine","Remove "+p.name+" from the manager? Its disk and log are kept.") { drop ghost }
+    vibe previous = profiles
+    vibe next = []
+    vibe i = 0
+    grind i < headcount(profiles) {
+        when i != selected { push(next,profiles[i]) }
+        i = i+1
+    }
+    profiles = next
+    when !persist() { profiles = previous; drop ghost }
+    selected = -1
+    refresh()
+    when headcount(profiles) > 0 { select_index(0) } nah { message("No virtual machines. Click New.") }
+}
+
+ritual choose_disk() { vibe p = gui.open_file(); when p != "" { ui.disk.set(p); ui.format.set("qcow2") } }
+ritual choose_iso() { vibe p = gui.open_file(); when p != "" { ui.iso.set(p); ui.boot.set("iso") } }
+ritual choose_firmware() { vibe p = gui.open_file(); when p != "" { ui.firmware.set(p) } }
+ritual choose_kernel() { vibe p = gui.open_file(); when p != "" { ui.kernel.set(p) } }
+ritual choose_initrd() { vibe p = gui.open_file(); when p != "" { ui.initrd.set(p) } }
+
+ritual create_disk() {
+    vibe p = selected_profile()
+    when p == ghost || active(p) { message("Select a powered-off machine."); drop ghost }
+    vibe tool = process.which("qemu-img")
+    when tool == "" { message("qemu-img is not installed. Install qemu-utils."); drop ghost }
+    vibe text = gui.prompt("Create virtual disk","Maximum capacity in GiB","16")
+    when text == "" { drop ghost }
+    vibe size = numeric(text,0)
+    when size < 1 || size > 2048 { message("Disk capacity must be 1–2048 GiB."); drop ghost }
+    vibe path = datastore.path(p.id+".qcow2")
+    when host.exists(path) { message("Managed disk already exists. Choose it using Browse."); drop ghost }
+    vibe made = process.run([tool,"create","-f","qcow2",path,""+size+"G"],30)
+    when !made.ok { message(made.error); drop ghost }
+    ui.disk.set(path)
+    ui.format.set("qcow2")
+    save_machine()
+    message("Sparse QCOW2 disk created: "+path)
+}
+
+ritual disk_in_use(p) {
+    when p.disk == "" { drop cringe }
+    vibe i = 0
+    grind i < headcount(profiles) {
+        vibe other = profiles[i]
+        when other.id != p.id && other.disk == p.disk && active(other) { drop based }
+        i = i+1
+    }
+    drop cringe
+}
+
+ritual ready_to_boot(p) {
+    vibe fields = [p.disk,p.iso,p.firmware,p.kernel,p.initrd]
+    vibe i = 0
+    grind i < headcount(fields) {
+        vibe path = fields[i]
+        when path != "" {
+            when !starts_with(path,"/") || !host.is_file(path) { drop "File not found or not absolute: "+path }
+        }
+        i = i+1
+    }
+    when p.disk == "" && p.iso == "" && p.kernel == "" { drop "Attach a disk, ISO or kernel first." }
+    when p.initrd != "" && p.kernel == "" { drop "An initrd needs a kernel." }
+    when p.boot == "iso" && p.iso == "" && p.kernel == "" { drop "Select an ISO or change boot order." }
+    when disk_in_use(p) { drop "Disk is already attached to an active machine." }
+    drop ""
+}
+
+ritual start_machine() {
+    vibe old = selected_profile()
+    when old == ghost { message("Select a machine."); drop ghost }
+    when active(old) { message("The machine is already active."); drop ghost }
+    when !save_machine() { drop ghost }
+    vibe p = selected_profile()
+    vibe err = ready_to_boot(p)
+    when err != "" { message(err); drop ghost }
+    vibe binary = process.which("qemu-system-"+p.arch)
+    when binary == "" { message("Install qemu-system-"+p.arch+" or the corresponding QEMU package."); drop ghost }
+    vibe accel = acceleration(p,host.arch(),host.read_write("/dev/kvm"))
+    when accel == "" { message("KVM is not available for this host/guest pair. Choose Auto or TCG."); drop ghost }
+    when !datastore.clear_socket(p.id+".sock") { message("QMP socket still in use or unsafe. Refusing a second instance."); drop ghost }
+    when p.ram >= 3072 { when !gui.confirm("Memory","This machine reserves "+p.ram+" MiB. Continue?") { drop ghost } }
+    vibe args = build_argv(p,binary,accel,vm_socket(p))
+    ui.command.set(json_stringify(args))
+    vibe proc = process.start(args,datastore.path(vm_log(p)))
+    when !proc.ok { message(proc.error); drop ghost }
+    handles[p.id] = proc
+    states[p.id] = "Starting"
+    refresh()
+    message("Started "+p.name+" — "+upper(accel)+" — PID "+proc.pid)
+}
+
+ritual control(command, confirmation) {
+    vibe p = selected_profile()
+    when p == ghost { message("Select a machine."); drop ghost }
+    when confirmation != "" {
+        when !gui.confirm("MingoVM",confirmation) { drop ghost }
+    }
+    vibe reply = qmp(vm_socket(p),command,{})
+    when !reply.ok { message("QMP: "+reply.error); drop ghost }
+    message("Sent: "+command)
+    refresh()
+}
+
+ritual pause_vm() { control("stop","") }
+ritual resume_vm() { control("cont","") }
+ritual shutdown_vm() { control("system_powerdown","Request a normal guest shutdown?") }
+ritual restart_vm() { control("system_reset","Reset the guest now? Unsaved guest work may be lost.") }
+ritual poweroff_vm() {
+    vibe p = selected_profile()
+    when p == ghost { drop ghost }
+    when !gui.confirm("Force power off","Force power off? Unsaved data in the guest can be lost.") { drop ghost }
+    vibe reply = qmp(vm_socket(p),"quit",{})
+    when reply.ok { message("Power-off requested."); drop ghost }
+    when contains(keys(handles),p.id) {
+        when handles[p.id].running() { handles[p.id].terminate(); message("Power-off requested."); drop ghost }
+    }
+    message("QMP: "+reply.error)
+}
+ritual query_vm() {
+    vibe p = selected_profile()
+    when p == ghost { drop ghost }
+    vibe reply = qmp(vm_socket(p),"query-status",{})
+    when reply.ok { states[p.id] = reply.value.status; refresh(); message("QMP status: "+json_stringify(reply.value)) } nah { message("QMP: "+reply.error) }
+}
+
+ritual preview_command() {
+    vibe p = current_form()
+    when p == ghost { drop ghost }
+    vibe err = validate(p)
+    when err != "" { message(err); drop ghost }
+    vibe accel = acceleration(p,host.arch(),host.read_write("/dev/kvm"))
+    when accel == "" { message("KVM unavailable."); drop ghost }
+    ui.command.set(json_stringify(build_argv(p,"qemu-system-"+p.arch,accel,vm_socket(p))))
+    message("Command preview only. No VM started.")
+}
+
+ritual snapshot(operation) {
+    vibe p = selected_profile()
+    when p == ghost || active(p) { message("Power off the VM before managing snapshots."); drop ghost }
+    when disk_in_use(p) { message("Disk is attached to another active machine."); drop ghost }
+    when p.format != "qcow2" || p.disk == "" || !host.is_file(p.disk) { message("Snapshots require an existing QCOW2 disk."); drop ghost }
+    vibe tool = process.which("qemu-img")
+    when tool == "" { message("Install qemu-utils."); drop ghost }
+    vibe args = [tool,"snapshot"]
+    when operation == "list" { push(args,"-l") } nah {
+        vibe name = trim(gui.prompt("Snapshot","Snapshot name","checkpoint"))
+        when name == "" || starts_with(name,"-") { drop ghost }
+        when operation == "restore" {
+            when !gui.confirm("Restore snapshot","Restore "+name+"? Later disk changes will be lost.") { drop ghost }
+            push(args,"-a")
+        } nah { push(args,"-c") }
+        push(args,name)
+    }
+    push(args,p.disk)
+    vibe r = process.run(args,60)
+    ui.logs.set(r.out+"\n"+r.err)
+    when r.ok { message("Snapshot operation completed.") } nah { message(r.error) }
+}
+
+ritual list_snapshots() { snapshot("list") }
+ritual create_snapshot() { snapshot("create") }
+ritual restore_snapshot() { snapshot("restore") }
+ritual refresh_log() {
+    vibe p = selected_profile()
+    when p != ghost { ui.logs.set(datastore.tail(vm_log(p))) }
+}
+
+ritual doctor() {
+    vibe text = "Host: "+host.arch()+" | logical CPUs: "+host.cpus()+"\nKVM read/write: "+host.read_write("/dev/kvm")+"\n"
+    vibe names = keys(architectures)
+    vibe i = 0
+    grind i < headcount(names) {
+        vibe arch = names[i]
+        vibe binary = process.which("qemu-system-"+arch)
+        when binary == "" { text = text + arch + ": not installed\n" } nah { text = text + arch + ": " + binary + "\n" }
+        i = i+1
+    }
+    drop text + "qemu-img: "+process.which("qemu-img")
+}
+ritual show_doctor() { ui.logs.set(doctor()); message("Host and QEMU diagnostics updated.") }
+
+ritual tick() {
+    vibe p = selected_profile()
+    when p != ghost && host.exists(vm_socket(p)) {
+        vibe reply = qmp(vm_socket(p),"query-status",{})
+        when reply.ok { states[p.id] = reply.value.status }
+    }
+    refresh()
+    ui.win.after(1500,tick)
+}
+
+ritual close_manager() {
+    vibe count = 0
+    vibe i = 0
+    grind i < headcount(profiles) {
+        when active(profiles[i]) { count = count+1 }
+        i = i+1
+    }
+    when count > 0 {
+        when !gui.confirm("Close manager","There are "+count+" running virtual machines. Leave them running? Open MingoVM again to reconnect using QMP.") { drop ghost }
+    }
+    ui.win.close()
+}
+
+ritual file_field(container, label, action) {
+    vibe row = container.row()
+    row.label(label)
+    vibe entry = row.entry("",38)
+    row.button("Browse…",action)
+    drop entry
+}
+
+ritual show_window() {
+    ui.win = gui.window("MingoVM — Virtual Machine Manager",1080,720)
+    ui.win.minsize(880,610)
+    vibe bar = ui.win.row()
+    bar.button("New",add_machine)
+    bar.button("Duplicate",duplicate_machine)
+    bar.button("Remove",remove_machine)
+    bar.button("Save",save_machine)
+    bar.button("Start",start_machine)
+    bar.button("Pause",pause_vm)
+    bar.button("Resume",resume_vm)
+    bar.button("Shutdown",shutdown_vm)
+    bar.button("Reset",restart_vm)
+    bar.button("Power off",poweroff_vm)
+    vibe sides = ui.win.split("horizontal")
+    vibe left = sides[0]
+    vibe right = sides[1]
+    left.label("Virtual machines")
+    ui.table = left.table(["Name","Architecture","State"],select_machine,[145,85,95])
+    left.button("Query VM status",query_vm)
+    left.button("Host diagnostics",show_doctor)
+    vibe tabs = right.tabs()
+    vibe general = tabs.add("Hardware")
+    vibe identity = general.group("Machine")
+    identity.label("Name")
+    ui.name = identity.entry()
+    vibe r = identity.row()
+    r.label("Architecture")
+    ui.arch = r.combo(keys(architectures),"x86_64")
+    r.label("Acceleration")
+    ui.accel = r.combo(["auto","kvm","tcg"],"auto",10)
+    vibe resources = general.group("Resources")
+    r = resources.row()
+    r.label("RAM (MiB)")
+    ui.ram = r.entry("1024",9)
+    r.label("vCPUs")
+    ui.cores = r.entry("1",6)
+    r = resources.row()
+    r.label("Display")
+    ui.display = r.combo(["gtk","sdl","none"],"gtk",10)
+    ui.network = r.checkbox("User-mode networking",based)
+    vibe disks = tabs.add("Storage")
+    disks.label("Attach an existing disk or create a sparse QCOW2 disk.")
+    ui.disk = file_field(disks,"Disk",choose_disk)
+    r = disks.row()
+    r.label("Format")
+    ui.format = r.combo(["qcow2","raw"],"qcow2",10)
+    r.button("Create QCOW2…",create_disk)
+    ui.iso = file_field(disks,"ISO",choose_iso)
+    r = disks.row()
+    r.label("Boot order (x86)")
+    ui.boot = r.combo(["disk","iso"],"disk",10)
+    vibe snapshots = disks.group("Offline QCOW2 snapshots")
+    r = snapshots.row()
+    r.button("List",list_snapshots); r.button("Create…",create_snapshot); r.button("Restore…",restore_snapshot)
+    vibe boot = tabs.add("Firmware / Kernel")
+    boot.label("Optional architecture-specific firmware and direct Linux boot.")
+    ui.firmware = file_field(boot,"Firmware",choose_firmware)
+    ui.kernel = file_field(boot,"Kernel",choose_kernel)
+    ui.initrd = file_field(boot,"Initrd",choose_initrd)
+    boot.label("Kernel command line")
+    ui.cmdline = boot.entry()
+    vibe commands = tabs.add("Command")
+    commands.button("Preview QEMU arguments",preview_command)
+    ui.command = commands.textbox("",based)
+    vibe logs = tabs.add("Diagnostics / Logs")
+    r = logs.row()
+    r.button("Refresh log",refresh_log); r.button("Host diagnostics",show_doctor)
+    ui.logs = logs.textbox(doctor(),based)
+    ui.status = ui.win.label("Ready. Create or select a virtual machine.")
+    ui.win.on_close(close_manager)
+    refresh()
+    when headcount(profiles) > 0 { select_index(0) }
+    ui.win.after(1500,tick)
+    ui.win.run()
+}
+
+ritual load_profiles() {
+    vibe data = datastore.read("machines.json",[])
+    when !data.ok { drop data.error }
+    when !starts_with(json_stringify(data.value),"[") || headcount(data.value) > 250 { drop "Invalid machine library." }
+    vibe seen = []
+    vibe i = 0
+    grind i < headcount(data.value) {
+        vibe p = data.value[i]
+        vibe err = validate(p)
+        when err != "" { drop "Invalid machine library: "+err }
+        when contains(seen,p.id) { drop "Duplicate machine ID in library." }
+        push(seen,p.id)
+        i = i+1
+    }
+    profiles = data.value
+    drop ""
+}
+
+ritual main(args) {
+    when contains(args,"--help") {
+        spill "MingoVM 0.1.0 | QEMU/KVM manager\n  mingovm             Open graphical manager\n  mingovm --doctor    Detect installed QEMU engines and KVM\n  mingovm --list      List saved machines\n  mingovm --self-test Test bytecode and QEMU argument policy\n  mingovm --version"
+        drop ghost
+    }
+    when contains(args,"--version") { spill "MingoVM 0.1.0"; drop ghost }
+    when contains(args,"--self-test") { spill self_test(); drop ghost }
+    when contains(args,"--doctor") { spill doctor(); drop ghost }
+    datastore = storage.app("mingovm")
+    when !contains(args,"--list") && !datastore.lock() { spill "Another MingoVM manager is open. Close it first."; drop ghost }
+    vibe err = load_profiles()
+    when err != "" { spill err; drop ghost }
+    when contains(args,"--list") { spill profiles; drop ghost }
+    show_window()
+}
+
+when program_is_entry() { main(program_args()) }

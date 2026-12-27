@@ -79,8 +79,9 @@ class PackageCommandTests(unittest.TestCase):
         with patch("memingo.terminal.available", return_value=True):
             results, failures = expose_project_packages(self.project)
         self.assertEqual(failures, [])
-        self.assertEqual(len(results), 21)
-        self.assertEqual(len(list_apps()), 21)
+        expected = sum((p / "package.toml").is_file() for p in PACKAGES.iterdir() if p.is_dir())
+        self.assertEqual(len(results), expected)
+        self.assertEqual(len(list_apps()), expected)
         for result in results:
             name = result["name"]
             for command in result["commands"]:
@@ -88,6 +89,9 @@ class PackageCommandTests(unittest.TestCase):
                     self.assertTrue(os.access(self.bin / command, os.X_OK))
                     if name == "mingoterm":
                         self.assertTrue((self.data / "applications/mgoa-mingoterm.desktop").exists())
+                    elif name == "mingovm":
+                        self.assertTrue((self.data / "applications/mgoa-mingovm.desktop").exists())
+                        self.assertEqual(self.run_command(command,"--self-test").stdout.strip(),"based")
                     elif name == "hello-memes":
                         self.assertEqual(self.run_command(command).returncode, 0)
                     else:

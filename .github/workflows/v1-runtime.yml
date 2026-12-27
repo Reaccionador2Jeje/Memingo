@@ -49,3 +49,22 @@ jobs:
           name: mingoterm-interface
           path: ${{ runner.temp }}/mingoterm.png
           if-no-files-found: warn
+
+  linux-virtual-machines:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install QEMU and desktop toolkit
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-utils qemu-system-x86 qemu-system-arm qemu-system-misc qemu-system-ppc python3-tk python3-gi gir1.2-gtk-3.0 gir1.2-gdkpixbuf-2.0 librsvg2-common xvfb xauth
+      - name: Test real QEMU, bytecode installation and native manager
+        env:
+          MINGOVM_SCREENSHOT: ${{ runner.temp }}/mingovm.png
+        run: xvfb-run -a -s "-screen 0 1440x900x24" /usr/bin/python3 -m unittest discover -s tests -p test_mingovm.py -v
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: mingovm-interface
+          path: ${{ runner.temp }}/mingovm.png
+          if-no-files-found: warn

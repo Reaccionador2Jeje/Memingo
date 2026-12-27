@@ -85,8 +85,8 @@ def load(path):
         raise ValueError("Unsupported bundle format")
     return decode(obj.get("code"))
 
-def run(path,max_steps=1000000):
-    vm = VM(Path(path).resolve().parent,max_steps)
+def run(path,max_steps=1000000,project_directory=None,program_arguments=None):
+    vm = VM(project_directory or Path(path).resolve().parent,max_steps,program_arguments)
     vm.execute(load(path),vm.interpreter.global_environment)
     return list(vm.interpreter.output)
 
@@ -109,3 +109,4 @@ def main():
 
 if __name__=="__main__":
     main()
+

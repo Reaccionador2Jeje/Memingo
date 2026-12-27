@@ -405,3 +405,32 @@ Memingo Desktop is a lightweight graphical editor for \`.mgo\` programs. It incl
 The Windows build is distributed as an Inno Setup installer with a standard setup wizard, optional desktop shortcut and uninstall entry. The macOS build is distributed as a \`.dmg\` containing \`Memingo.app\` and an Applications shortcut. Initial builds are unsigned: Windows SmartScreen may show an unrecognized-app warning, and macOS may require approval in Privacy & Security.
 
 Test builds are published as artifacts by the **Memingo Desktop Apps** GitHub Actions workflow. The app bundles the interpreter and does not require a separate Python installation.
+
+
+
+### Native graphical applications and bytecode packages
+
+Memingo 1.0 alpha 6 includes a general native process/storage/Unix socket
+API and composable Tk widgets for graphical applications. MGOA can compile
+declared executable entries to validated portable bytecode on install:
+
+```toml
+[package]
+name = "example-app"
+version = "0.1.0"
+type = "application"
+runtime = "bytecode"
+entry = "main.mgo"
+
+[executables]
+example-app = "main.mgo"
+```
+
+`memingo compile main.mgo -o app.mgc` produces a portable bytecode bundle.
+`memingo run-bytecode --project . app.mgc -- arguments` executes it with
+program arguments. The bundle is not an OS-native ELF binary; MGOA installs
+an executable launcher referencing the installed Memingo runtime. Packages
+remain user-trusted code; launching an app can execute local processes.
+
+**MingoVM** is a native Memingo/bytecode virtual machine manager for six
+QEMU guest architectures. See [MingoVM documentation](packages/mingovm/README.md).

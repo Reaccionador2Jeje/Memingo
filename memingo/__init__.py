@@ -1,4 +1,4 @@
-__version__ = "1.0.0-alpha.5"
+__version__ = "1.0.0-alpha.6"
 
 from .interpreter import Interpreter, execute
 from .lexer import LexerError

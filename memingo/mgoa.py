@@ -729,6 +729,41 @@ def _install_resolved_app(resolved, system=False):
         return _install_resolved_app_locked(resolved, system, data_root, bin_root)
 
 
+def bytecode_executables(metadata):
+    package = metadata.get("package", {})
+    engine = package.get("runtime", "source")
+    if engine not in ("source", "bytecode"):
+        raise PackageError("Package runtime must be source or bytecode")
+    if engine == "source":
+        return {}
+    executables = metadata.get("executables")
+    if not isinstance(executables, dict) or not executables:
+        raise PackageError("Bytecode packages require declared [executables]")
+    return executables
+
+
+def compile_executables(root, metadata, output):
+    from .bundle import build
+    root = Path(root).resolve()
+    output = Path(output)
+    bundles = {}
+    for command, relative in bytecode_executables(metadata).items():
+        _validate_package_name(command, "executable command")
+        if not isinstance(relative, str):
+            raise PackageError("Bytecode executable entry must be a .mgo path")
+        source = (root / relative).resolve()
+        if root not in source.parents or source.suffix != ".mgo" or not source.is_file():
+            raise PackageError("Invalid bytecode executable entry")
+        output.mkdir(parents=True, exist_ok=True)
+        target = output / (command + ".mgc")
+        try:
+            build(source.read_text(encoding="utf-8"), target)
+        except Exception as exc:
+            raise PackageError(f"Could not compile {command}: {exc}") from exc
+        bundles[command] = hashlib.sha256(target.read_bytes()).hexdigest()
+    return bundles
+
+
 def _install_resolved_app_locked(resolved, system, data_root, bin_root):
     source = resolved.path
     manifest_path = source / MANIFEST
@@ -770,6 +805,7 @@ def _install_resolved_app_locked(resolved, system, data_root, bin_root):
             raise PackageError(f"Executable entry does not exist: {relative}")
         commands[command] = relative
 
+    bytecode_commands = bytecode_executables(metadata)
     desktop = metadata.get("desktop")
     desktop_text = None
     desktop_path = None
@@ -804,6 +840,11 @@ def _install_resolved_app_locked(resolved, system, data_root, bin_root):
             if not available():
                 warnings.append("GTK/VTE is not installed. Before launching, run: " + DEPENDENCIES)
             desktop_text = desktop_text.replace(f"Categories={category};", f"Categories={category};TerminalEmulator;")
+        elif backend == "tk":
+            try:
+                import tkinter
+            except ImportError:
+                warnings.append("Tkinter is not installed. Before launching, run: sudo apt install python3-tk")
         elif backend is not None:
             raise PackageError(f"Unknown desktop backend: {backend}")
         from .icons import manifest_icon, compile_icon
@@ -876,6 +917,9 @@ def _install_resolved_app_locked(resolved, system, data_root, bin_root):
             f"package-cli {shlex.quote(str(entry_path))} {shlex.quote(command)} --" if generated
             else f"run {shlex.quote(str(entry_path))}"
         )
+        if command in bytecode_commands:
+            compiled = destination / ".memingo/bytecode" / (command + ".mgc")
+            invocation = f"run-bytecode --project {shlex.quote(str(destination))} {shlex.quote(str(compiled))}"
         script = ("#!/bin/sh\n" + f"exec {shlex.quote(runtime)} {invocation} \"$@\"\n").encode("utf-8")
         commands_content[wrapper] = script
         command_hashes[command] = hashlib.sha256(script).hexdigest()
@@ -924,6 +968,7 @@ def _install_resolved_app_locked(resolved, system, data_root, bin_root):
         staging = Path(temp) / "payload"
         backup = Path(temp) / "previous"
         _copy_package(source, staging)
+        compiled_hashes = compile_executables(staging, metadata, staging / ".memingo/bytecode")
         payload_sha = _package_digest(staging)
         record = {
             "name": name, "version": version, "scope": "system" if system else "user",
@@ -934,6 +979,8 @@ def _install_resolved_app_locked(resolved, system, data_root, bin_root):
             "launcher_sha256": command_hashes, "runtime": runtime,
             "installed_at": datetime.now(timezone.utc).isoformat(),
         }
+        if compiled_hashes:
+            record["bytecode_sha256"] = compiled_hashes
         if desktop_path is not None:
             record["icons"] = {relative: hashlib.sha256(content).hexdigest()
                                for relative, content in icon_assets.items()}
@@ -1197,6 +1244,9 @@ def publish_package(directory=".", output="dist"):
     if not entry_path.exists():
         raise PackageError("Package entry file does not exist")
 
+    if bytecode_executables(metadata):
+        with tempfile.TemporaryDirectory(prefix="mgoa-compile-") as temporary:
+            compile_executables(root, metadata, temporary)
     output_dir = Path(output).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
     archive = output_dir / f"{name}-{version}.zip"

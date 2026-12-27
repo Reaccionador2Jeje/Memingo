@@ -49,7 +49,7 @@ class IconTests(unittest.TestCase):
 
     def test_svg_static_validation_and_manifest_identity(self):
         self.assertEqual(app_identity(self.project)[0], "mgoa-icon-demo")
-        self.assertEqual(execute("spill gui.app_icon()", project_directory=self.project), [str(self.artwork)])
+        self.assertEqual(execute("spill gui.app_icon()", project_directory=self.project), [str(self.artwork.resolve())])
         for content in ('<svg/>', SVG.replace("</svg>", "<script>oops</script></svg>"),
                         SVG.replace("</svg>", '<use href="file:///etc/passwd"/></svg>'),
                         SVG.replace("</svg>", '<path fill="url(https://example.org/a.svg)"/></svg>'),

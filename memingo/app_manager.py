@@ -14,7 +14,7 @@ from .mgoa import (
     PackageError, ResolvedPackage, CURATED_RAW_INDEX, DEFAULT_REGISTRY,
     _app_install_paths, _catalog, _install_resolved_app, _package_digest,
     _registry_url, _resolve_catalog_release, _validate_package_name,
-    _validate_version, _owned_launcher, _load_toml, _icon_root, _icon_target,
+    _validate_version, _owned_launcher, _load_toml, _icon_root, _icon_target, bytecode_executables,
 )
 
 
@@ -120,6 +120,17 @@ def _check_one(data_root, bin_root, name, system):
             on_path = shutil.which(command)
             if on_path and Path(on_path).resolve() != launcher.resolve():
                 issues.append(f"{command}: a different executable takes precedence in PATH")
+        declared_bytecode = bytecode_executables(meta)
+        if declared_bytecode:
+            compiled = record.get("bytecode_sha256", {})
+            if not isinstance(compiled, dict) or set(compiled) != set(declared_bytecode):
+                issues.append("Compiled executable records missing; run mgoa repair")
+            else:
+                for command, digest in compiled.items():
+                    _validate_package_name(command, "executable command")
+                    bundle = payload / ".memingo/bytecode" / (command + ".mgc")
+                    if not bundle.is_file() or _sha(bundle) != digest:
+                        issues.append(f"Compiled bytecode missing or changed: {command}")
         if meta.get("desktop"):
             if not isinstance(meta["desktop"], dict):
                 issues.append("Desktop metadata is invalid")

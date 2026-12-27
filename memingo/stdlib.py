@@ -45,7 +45,9 @@ def random_hex(count=32):
 
 def namespaces(project_directory=None):
     from .concurrency import namespaces as concurrent_namespaces
+    from .host import namespaces as host_namespaces
     return {
+        **host_namespaces(),
         "tasks": concurrent_namespaces(project_directory),
         "sqlite": {"open": lambda name=":memory:": open_database(name, project_directory)},
         "crypto": {
@@ -98,3 +100,4 @@ def open_database(name, project_directory):
         return connection.execute(sql, params).rowcount
     return {"query":query,"execute":execute,"commit":connection.commit,
             "rollback":connection.rollback,"close":connection.close}
+

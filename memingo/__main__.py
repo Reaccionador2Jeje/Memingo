@@ -553,6 +553,12 @@ def run_project(directory=".", program_arguments=None) -> int:
     except (FileNotFoundError, OSError, ValueError, PackageError) as error:
         print(f"Memingo error: {error}", file=sys.stderr)
         return 1
+    if metadata.get("package", {}).get("runtime") == "bytecode":
+        from .bytecode import VM
+        vm = VM(root, program_arguments=program_arguments)
+        for line in vm.run(entry.read_text(encoding="utf-8")):
+            print(line)
+        return 0
     return run_file(str(entry), program_arguments)
 
 
@@ -614,6 +620,10 @@ def build_project(directory=".", output="dist") -> int:
 
     icon = manifest_icon(root, manifest)
     output_dir = (root / output).resolve()
+    from .mgoa import compile_executables
+    compiled = compile_executables(root, manifest, output_dir / "bytecode")
+    if compiled:
+        success(f"Compiled {len(compiled)} bytecode executable(s)")
     if icon:
         written, note = build_icons(root, output_dir / "icons")
         success(f"Compiled {len(written)} icon asset(s) in {output_dir / 'icons'}")
@@ -842,6 +852,16 @@ def _main(argv=None) -> int:
     run_parser.add_argument("path", nargs="?", default=None)
     run_parser.add_argument("program_arguments", nargs=argparse.REMAINDER, help="Arguments passed to program_args()")
 
+    compile_parser = subparsers.add_parser("compile", help="Compile Memingo source to portable bytecode")
+    compile_parser.add_argument("source", type=Path)
+    compile_parser.add_argument("-o", "--output", type=Path, required=True)
+    compile_parser.add_argument("--optimize", action="store_true")
+
+    bytecode_parser = subparsers.add_parser("run-bytecode", help="Run a compiled Memingo bundle")
+    bytecode_parser.add_argument("--project", type=Path)
+    bytecode_parser.add_argument("path", type=Path)
+    bytecode_parser.add_argument("program_arguments", nargs=argparse.REMAINDER)
+
     package_cli = subparsers.add_parser("package-cli", help="Run exported rituals of an installed package")
     package_cli.add_argument("path")
     package_cli.add_argument("name")
@@ -928,7 +948,7 @@ def _main(argv=None) -> int:
 
     args = parser.parse_args(argv)
 
-    raw_output_commands = {"completion", "ide", "lsp", "run", "package-cli", "debug", "eval", "repl", "dev", "serve", "api", "test"}
+    raw_output_commands = {"run-bytecode", "completion", "ide", "lsp", "run", "package-cli", "debug", "eval", "repl", "dev", "serve", "api", "test"}
     if args.command not in raw_output_commands and args.command is not None:
         command_header("memingo", args.command)
 
@@ -975,6 +995,19 @@ def _main(argv=None) -> int:
                 return run_project(target, arguments)
             return run_file(args.path, arguments)
         return run_project(".", arguments)
+    if args.command == "compile":
+        from .bundle import build
+        build(args.source.read_text(encoding="utf-8"), args.output, args.optimize)
+        success(f"Compiled bytecode: {args.output}")
+        return 0
+    if args.command == "run-bytecode":
+        from .bundle import run
+        arguments = args.program_arguments
+        if arguments[:1] == ["--"]:
+            arguments = arguments[1:]
+        for line in run(args.path, project_directory=args.project, program_arguments=arguments):
+            print(line)
+        return 0
     if args.command == "package-cli":
         from .package_cli import run_package_cli
         arguments = args.arguments[1:] if args.arguments[:1] == ["--"] else args.arguments
