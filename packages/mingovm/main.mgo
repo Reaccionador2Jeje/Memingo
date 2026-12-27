@@ -88,7 +88,7 @@ ritual validate(p) {
     when p.ram < 128 || p.ram > 32768 { drop "RAM must be 128–32768 MiB." }
     when p.cores < 1 || p.cores > 32 { drop "vCPU count must be 1–32." }
     when !contains(["auto","kvm","tcg"], p.accel) { drop "Invalid accelerator." }
-    when !contains(["qcow2","raw"], p.format) { drop "Invalid disk format." }
+    when !contains(["qcow2","raw","vmdk","vdi"], p.format) { drop "Invalid disk format." }
     when !contains(["disk","iso"], p.boot) { drop "Invalid boot order." }
     when !contains(["gtk","sdl","none"], p.display) { drop "Invalid display." }
     drop ""
@@ -344,7 +344,17 @@ ritual remove_machine() {
     when headcount(profiles) > 0 { select_index(0) } nah { message("No virtual machines. Click New.") }
 }
 
-ritual choose_disk() { vibe p = gui.open_file(); when p != "" { ui.disk.set(p); ui.format.set("qcow2") } }
+ritual choose_disk() {
+    vibe p = gui.open_file()
+    when p != "" {
+        ui.disk.set(p)
+        when ends_with(lower(p),".raw") || ends_with(lower(p),".img") { ui.format.set("raw") } nah {
+            when ends_with(lower(p),".vmdk") { ui.format.set("vmdk") } nah {
+                when ends_with(lower(p),".vdi") { ui.format.set("vdi") } nah { ui.format.set("qcow2") }
+            }
+        }
+    }
+}
 ritual choose_iso() { vibe p = gui.open_file(); when p != "" { ui.iso.set(p); ui.boot.set("iso") } }
 ritual choose_firmware() { vibe p = gui.open_file(); when p != "" { ui.firmware.set(p) } }
 ritual choose_kernel() { vibe p = gui.open_file(); when p != "" { ui.kernel.set(p) } }
@@ -480,7 +490,7 @@ ritual snapshot(operation) {
         when operation == "restore" {
             when !gui.confirm("Restore snapshot","Restore "+name+"? Later disk changes will be lost.") { drop ghost }
             push(args,"-a")
-        } nah { push(args,"-c") }
+        } nah { when operation == "delete" { when !gui.confirm("Delete snapshot","Delete "+name+"?") { drop ghost }; push(args,"-d") } nah { push(args,"-c") } }
         push(args,name)
     }
     push(args,p.disk)
@@ -489,6 +499,7 @@ ritual snapshot(operation) {
     when r.ok { message("Snapshot operation completed.") } nah { message(r.error) }
 }
 
+ritual delete_snapshot() { snapshot("delete") }
 ritual list_snapshots() { snapshot("list") }
 ritual create_snapshot() { snapshot("create") }
 ritual restore_snapshot() { snapshot("restore") }
@@ -644,7 +655,7 @@ ritual show_window() {
     ui.disk = file_field(disks,"Disk",choose_disk)
     r = disks.row()
     r.label("Format")
-    ui.format = r.combo(["qcow2","raw"],"qcow2",10)
+    ui.format = r.combo(["qcow2","raw","vmdk","vdi"],"qcow2",10)
     r.button("Create QCOW2…",create_disk)
     ui.iso = file_field(disks,"ISO",choose_iso)
     r = disks.row()
@@ -652,7 +663,7 @@ ritual show_window() {
     ui.boot = r.combo(["disk","iso"],"disk",10)
     vibe snapshots = disks.group("Offline QCOW2 snapshots")
     r = snapshots.row()
-    r.button("List",list_snapshots); r.button("Create…",create_snapshot); r.button("Restore…",restore_snapshot)
+    r.button("List",list_snapshots); r.button("Create…",create_snapshot); r.button("Restore…",restore_snapshot); r.button("Delete…",delete_snapshot)
     vibe boot = tabs.add("Firmware / Kernel")
     boot.label("Optional architecture-specific firmware and direct Linux boot.")
     ui.firmware = file_field(boot,"Firmware",choose_firmware)
