@@ -584,7 +584,9 @@ def _app_install_paths(system=False):
             raise PackageError("System installation requires administrator privileges. Re-run with sudo.")
         return Path("/usr/local/lib/mgoa/apps"), Path("/usr/local/bin")
     data_home = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
-    bin_home = Path(os.environ.get("MGOA_BIN_DIR", Path.home() / ".local/bin"))
+    prefix = os.environ.get("PREFIX", "")
+    default_bin = Path(prefix) / "bin" if "com.termux" in prefix else Path.home() / ".local/bin"
+    bin_home = Path(os.environ.get("MGOA_BIN_DIR", default_bin)).expanduser().resolve()
     return data_home / "mgoa/apps", bin_home
 
 
@@ -638,10 +640,14 @@ def install_app(spec, registry_url=None, system=False):
             previous = json.loads(owner_file.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             previous = {}
+    runtime = shutil.which("memingo")
+    if not runtime:
+        raise PackageError("Memingo runtime not found in PATH; install Memingo first")
+    runtime = str(Path(runtime).absolute())
     # Check every command before changing any installed files.
     for command in commands:
         wrapper = bin_root / command
-        if (wrapper.exists() or wrapper.is_symlink()) and command not in previous.get("commands", {}):
+        if wrapper.is_symlink() or (wrapper.exists() and (command not in previous.get("commands", {}) or not wrapper.is_file() or str(data_root / name) not in wrapper.read_text(encoding="utf-8", errors="replace"))):
             raise PackageError(f"Command '{command}' already exists: refusing to overwrite it")
     if destination.exists():
         shutil.rmtree(destination)
@@ -654,7 +660,7 @@ def install_app(spec, registry_url=None, system=False):
         entry_path = destination / relative
         script = (
             "#!/bin/sh\n"
-            f"exec memingo run {shlex.quote(str(entry_path))} \"$@\"\n"
+            f"exec {shlex.quote(runtime)} run {shlex.quote(str(entry_path))} \"$@\"\n"
         )
         temporary = wrapper.with_name(wrapper.name + ".mgoa-tmp")
         temporary.write_text(script, encoding="utf-8")
@@ -662,6 +668,11 @@ def install_app(spec, registry_url=None, system=False):
         temporary.replace(wrapper)
         wrappers.append(str(wrapper))
 
+    for old_command in set(previous.get("commands", {})) - set(commands):
+        _validate_package_name(old_command, "executable command")
+        old_wrapper = bin_root / old_command
+        if old_wrapper.is_file() and not old_wrapper.is_symlink() and str(data_root / name) in old_wrapper.read_text(encoding="utf-8", errors="replace"):
+            old_wrapper.unlink()
     record = {
         "name": name, "version": version, "scope": "system" if system else "user",
         "commands": {command: str(bin_root / command) for command in commands},
