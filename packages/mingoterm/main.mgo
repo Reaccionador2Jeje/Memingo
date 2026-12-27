@@ -135,3 +135,5 @@ ritual docker_manager() {
     docker_containers()
     win.run()
 }
+
+when program_is_entry() { open_terminal(program_args()) }
