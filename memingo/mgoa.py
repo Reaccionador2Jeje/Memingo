@@ -372,6 +372,8 @@ def resolve_package(spec, registry_url=None):
         raise PackageError(f"Package '{package_name}@{requested}' has an invalid release record")
     release = dict(release)
     release["_resolved_version"] = requested
+    if "executables" not in release and isinstance(package_record.get("executables"), dict):
+        release["executables"] = package_record["executables"]
     archive_url = release.get("archive")
     if not archive_url:
         raise PackageError(f"Package '{package_name}@{requested}' has no archive URL")
@@ -584,7 +586,7 @@ def _app_install_paths(system=False):
         if hasattr(os, "geteuid") and os.geteuid() != 0:
             raise PackageError("System installation requires administrator privileges. Re-run with sudo.")
         return Path("/usr/local/lib/mgoa/apps"), Path("/usr/local/bin")
-    data_home = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
+    data_home = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share").expanduser().resolve()
     prefix = os.environ.get("PREFIX", "")
     default_bin = Path(prefix) / "bin" if "com.termux" in prefix else Path.home() / ".local/bin"
     bin_home = Path(os.environ.get("MGOA_BIN_DIR", default_bin)).expanduser().resolve()
@@ -634,6 +636,7 @@ def install_app(spec, registry_url=None, system=False):
     desktop = metadata.get("desktop")
     desktop_text = None
     desktop_path = None
+    warnings = []
     if desktop is not None:
         if not isinstance(desktop, dict) or desktop.get("exec") not in commands:
             raise PackageError("[desktop] must declare an installed executable in exec")
@@ -643,14 +646,29 @@ def install_app(spec, registry_url=None, system=False):
         category = desktop.get("category", "Utility")
         if not isinstance(title, str) or any(c in title for c in "\r\n") or category not in ("Utility", "Development", "Game", "Graphics", "Office", "Education", "Network", "AudioVideo", "System"):
             raise PackageError("Invalid desktop name or category")
-        desktop_root = Path("/usr/local/share/applications") if system else Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "applications"
+        desktop_root = Path("/usr/local/share/applications") if system else data_root.parent.parent / "applications"
         desktop_path = desktop_root / ("mgoa-" + name + ".desktop")
         executable = str(bin_root / desktop["exec"])
         if any(c in executable for c in '\n\r"%$\x60\\'):
             raise PackageError("Unsupported character in desktop executable path")
         desktop_text = f'[Desktop Entry]\nType=Application\nName={title}\nExec="{executable}"\nTerminal=false\nCategories={category};\n'
+        comment = desktop.get("comment")
+        if comment:
+            if not isinstance(comment, str) or any(c in comment for c in "\r\n\x00\\"):
+                raise PackageError("Invalid desktop comment")
+            desktop_text += f"Comment={comment}\n"
+        backend = desktop.get("backend")
+        if backend == "gtk3-vte":
+            from .terminal import available, DEPENDENCIES
+            if not available():
+                warnings.append("GTK/VTE is not installed. Before launching, run: " + DEPENDENCIES)
+            desktop_text = desktop_text.replace(f"Categories={category};", f"Categories={category};TerminalEmulator;")
+        elif backend is not None:
+            raise PackageError(f"Unknown desktop backend: {backend}")
         icon = desktop.get("icon")
         if icon:
+            if not isinstance(icon, str):
+                raise PackageError("Desktop icon must be a relative file path")
             icon_path = (source / icon).resolve()
             if source.resolve() not in icon_path.parents or not icon_path.is_file() or any(c in str(icon_path) for c in "\r\n"):
                 raise PackageError("Invalid desktop icon")
@@ -714,7 +732,8 @@ def install_app(spec, registry_url=None, system=False):
     (data_root / name / "installed.json").write_text(
         json.dumps(record, indent=2) + "\n", encoding="utf-8"
     )
-    return {"name": name, "version": version, "commands": sorted(commands), "wrappers": wrappers}
+    return {"name": name, "version": version, "commands": sorted(commands), "wrappers": wrappers,
+            "desktop": str(desktop_path) if desktop_path else None, "warnings": warnings}
 
 
 def list_apps(system=False):
@@ -752,7 +771,7 @@ def remove_app(name, system=False):
             if content.startswith("#!/bin/sh\n") and str(package_root) in content:
                 wrapper.unlink()
     if record.get("desktop"):
-        desktop_root = Path("/usr/local/share/applications") if system else Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "applications"
+        desktop_root = Path("/usr/local/share/applications") if system else data_root.parent.parent / "applications"
         desktop_path = desktop_root / ("mgoa-" + name + ".desktop")
         if desktop_path.is_file() and not desktop_path.is_symlink():
             desktop_path.unlink()
@@ -1312,3 +1331,4 @@ def restore_offline(project_directory="."):
                 backup.rename(destination)
             raise
     return sorted(sources)
+

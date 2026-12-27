@@ -13,7 +13,7 @@ from .parser import (
 
 
 BUILTINS = {
-    "headcount", "whatkind", "json_parse", "json_stringify", "env", "random",
+    "program_args", "program_is_entry", "headcount", "whatkind", "json_parse", "json_stringify", "env", "random",
     "random_int", "shuffle", "uuid", "range", "keys", "values", "push",
     "append", "set_value", "delete_key", "upper", "lower", "trim", "split",
     "join", "replace", "contains", "starts_with", "ends_with", "meme_case",
@@ -289,3 +289,4 @@ def analyze(program, filename="<memory>", imported_symbols=None, imported_namesp
         filename, imported_symbols=imported_symbols,
         imported_namespaces=imported_namespaces,
     ).analyze(program)
+

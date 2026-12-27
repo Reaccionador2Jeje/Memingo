@@ -4,7 +4,7 @@ MEMINGO_COMMANDS = (
 )
 
 MGOA_COMMANDS = (
-    "login logout whoami search info list add install install-app update remove remove-app apps publish completion",
+    "login logout whoami search info list add install install-app update update-app remove remove-app apps publish completion",
 )
 
 
@@ -45,3 +45,4 @@ def _completion_script(program, commands, shell):
             lines.append(f"complete -c {program} -n '__fish_use_subcommand' -a '{command}'")
         return "\n".join(lines) + "\n"
     raise ValueError("Supported shells: bash, zsh, fish")
+

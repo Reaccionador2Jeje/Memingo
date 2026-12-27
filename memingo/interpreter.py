@@ -162,7 +162,7 @@ class MemingoClass:
 
 
 class Interpreter:
-    def __init__(self, project_directory="."):
+    def __init__(self, project_directory=".", program_arguments=None):
         self.project_directory = Path(project_directory).resolve()
         self.output = []
         self.debug_trace = None
@@ -176,6 +176,8 @@ class Interpreter:
                 name, value = line.split("=", 1)
                 os.environ.setdefault(name.strip(), value.strip().strip('"').strip("'"))
         self.global_environment = Environment()
+        self.global_environment.define("program_args", lambda: list(program_arguments or []))
+        self.global_environment.define("program_is_entry", lambda: not self._loading_packages)
         self.global_environment.define("headcount", lambda value: len(value))
         self.global_environment.define("whatkind", self._whatkind)
         self.global_environment.define("json_parse", lambda text: json.loads(text))
@@ -359,32 +361,38 @@ class Interpreter:
             package_name = self.evaluate(node.package)
             if not isinstance(package_name, str):
                 raise RuntimeErrorMemingo("borrow requires a package name")
-            if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*$", package_name):
-                raise RuntimeErrorMemingo(f"Invalid package name '{package_name}'")
-            package_dir = self.project_directory / ".memingo" / "packages" / package_name
-            lock_path = self.project_directory / "memingo.lock.json"
-            lock = {}
-            if lock_path.exists():
-                try:
-                    lock = json.loads(lock_path.read_text(encoding="utf-8"))
-                except (json.JSONDecodeError, OSError, UnicodeError) as error:
-                    raise RuntimeErrorMemingo(f"Could not read package lockfile: {error}") from error
-            if not isinstance(lock, dict):
-                raise RuntimeErrorMemingo("Package lockfile is invalid")
-            dependencies = lock.get("dependencies", {})
-            if not isinstance(dependencies, dict):
-                raise RuntimeErrorMemingo("Package lockfile is invalid")
-            record = dependencies.get(package_name)
-            entry = record.get("entry", "main.mgo") if isinstance(record, dict) else "main.mgo"
-            if not isinstance(entry, str) or not entry:
-                raise RuntimeErrorMemingo(f"Borrowed package '{package_name}' has an invalid entry point")
-            packages_root = (self.project_directory / ".memingo" / "packages").resolve()
-            package_root = package_dir.resolve()
-            if package_root != packages_root and packages_root not in package_root.parents:
-                raise RuntimeErrorMemingo(f"Borrowed package '{package_name}' resolves outside the package store")
-            entry_path = (package_dir / entry).resolve()
-            if entry_path != package_root and package_root not in entry_path.parents:
-                raise RuntimeErrorMemingo(f"Borrowed package '{package_name}' has an unsafe entry point")
+            if package_name.startswith("./"):
+                entry_path = (self.project_directory / package_name).resolve()
+                if entry_path.suffix.lower() != ".mgo" or self.project_directory not in entry_path.parents:
+                    raise RuntimeErrorMemingo(f"Unsafe local module path '{package_name}'")
+                package_name = str(entry_path)
+            else:
+                if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*$", package_name):
+                    raise RuntimeErrorMemingo(f"Invalid package name '{package_name}'")
+                package_dir = self.project_directory / ".memingo" / "packages" / package_name
+                lock_path = self.project_directory / "memingo.lock.json"
+                lock = {}
+                if lock_path.exists():
+                    try:
+                        lock = json.loads(lock_path.read_text(encoding="utf-8"))
+                    except (json.JSONDecodeError, OSError, UnicodeError) as error:
+                        raise RuntimeErrorMemingo(f"Could not read package lockfile: {error}") from error
+                if not isinstance(lock, dict):
+                    raise RuntimeErrorMemingo("Package lockfile is invalid")
+                dependencies = lock.get("dependencies", {})
+                if not isinstance(dependencies, dict):
+                    raise RuntimeErrorMemingo("Package lockfile is invalid")
+                record = dependencies.get(package_name)
+                entry = record.get("entry", "main.mgo") if isinstance(record, dict) else "main.mgo"
+                if not isinstance(entry, str) or not entry:
+                    raise RuntimeErrorMemingo(f"Borrowed package '{package_name}' has an invalid entry point")
+                packages_root = (self.project_directory / ".memingo" / "packages").resolve()
+                package_root = package_dir.resolve()
+                if package_root != packages_root and packages_root not in package_root.parents:
+                    raise RuntimeErrorMemingo(f"Borrowed package '{package_name}' resolves outside the package store")
+                entry_path = (package_dir / entry).resolve()
+                if entry_path != package_root and package_root not in entry_path.parents:
+                    raise RuntimeErrorMemingo(f"Borrowed package '{package_name}' has an unsafe entry point")
             if not entry_path.is_file():
                 raise RuntimeErrorMemingo(f"Borrowed package '{package_name}' is not installed")
             if package_name in self._loading_packages:
@@ -1082,7 +1090,8 @@ class Interpreter:
         return str(value)
 
 
-def execute(source, capture_output=True, project_directory="."):
-    interpreter = Interpreter(project_directory=project_directory)
+def execute(source, capture_output=True, project_directory=".", program_arguments=None):
+    interpreter = Interpreter(project_directory=project_directory, program_arguments=program_arguments)
     interpreter.run(parse(source))
     return interpreter.output
+

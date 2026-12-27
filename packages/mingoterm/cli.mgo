@@ -1,0 +1,2 @@
+borrow "./main.mgo" as app
+app.open_terminal(program_args())

@@ -43,8 +43,10 @@ def namespace(invoke):
         return {"label":label, "button":button, "entry":entry, "checkbox":checkbox,
                 "textbox":textbox, "run":root.mainloop, "close":root.destroy,
                 "title":root.title, "after":lambda ms, cb: root.after(int(ms), lambda: invoke(cb, []))}
-    return {"window":window,
+    from .terminal import available, launch
+    return {"window":window, "terminal":launch, "terminal_available":available,
             "message":lambda title,text: toolkit()[2].showinfo(str(title),str(text)),
             "confirm":lambda title,text: toolkit()[2].askyesno(str(title),str(text)),
             "open_file":lambda: toolkit()[3].askopenfilename(),
             "save_file":lambda: toolkit()[3].asksaveasfilename()}
+

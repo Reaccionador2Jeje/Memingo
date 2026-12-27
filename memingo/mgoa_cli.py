@@ -76,6 +76,11 @@ def main(argv=None):
     app_install_parser = subparsers.add_parser("install-app", help="Install a standalone executable package")
     app_install_parser.add_argument("spec", help="Package name or name@version")
     app_install_parser.add_argument("--system", action="store_true", help="Install globally under /usr/local (requires root)")
+    app_install_parser.add_argument("--registry", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+    app_update_parser = subparsers.add_parser("update-app", help="Install the latest version of a standalone application")
+    app_update_parser.add_argument("spec", help="Installed package name or name@version")
+    app_update_parser.add_argument("--system", action="store_true")
+    app_update_parser.add_argument("--registry", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
     app_remove_parser = subparsers.add_parser("remove-app", help="Remove a standalone executable package")
     app_remove_parser.add_argument("name")
     app_remove_parser.add_argument("--system", action="store_true")
@@ -200,11 +205,15 @@ def main(argv=None):
                 ],
             )
             return 0
-        if args.command == "install-app":
+        if args.command in {"install-app", "update-app"}:
             installed = install_app(args.spec, args.registry, system=args.system)
             heading("Application installed", f"{installed['name']}@{installed['version']}")
             for command in installed["commands"]:
                 success(f"Command available: {command}")
+            if installed.get("desktop"):
+                success("Desktop application registered: " + installed["desktop"])
+            for warning in installed.get("warnings", []):
+                info(warning)
             if not args.system:
                 info("If the command is not found, add ~/.local/bin to PATH.")
             return 0
@@ -243,6 +252,10 @@ def main(argv=None):
                 heading("Application installed", f"{installed['name']}@{installed['version']}")
                 for command in installed["commands"]:
                     success(f"Command available globally: {command}")
+                if installed.get("desktop"):
+                    success("Desktop application registered: " + installed["desktop"])
+                for warning in installed.get("warnings", []):
+                    info(warning)
                 if not args.system:
                     info("Ensure ~/.local/bin is in PATH to run the command from any directory.")
             else:
@@ -302,3 +315,4 @@ def main(argv=None):
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

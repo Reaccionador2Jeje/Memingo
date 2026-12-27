@@ -76,12 +76,12 @@ def serve_api(path="app.py", host="127.0.0.1", port=8000) -> int:
     return 0
 
 
-def run_file(path: str) -> int:
+def run_file(path: str, program_arguments=None) -> int:
     try:
         source_path = Path(path).resolve()
         project_directory = source_path.parent
         with open(source_path, "r", encoding="utf-8") as source_file:
-            for line in execute(source_file.read(), project_directory=project_directory):
+            for line in execute(source_file.read(), project_directory=project_directory, program_arguments=program_arguments):
                 print(line)
         return 0
     except (LexerError, ParseError, RuntimeErrorMemingo) as error:
@@ -174,21 +174,28 @@ def _borrowed_semantic_symbols(program, project_root):
     ]
     while pending:
         package_name = pending.pop()
-        if package_name in visited or not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*$", package_name):
+        if package_name in visited:
             continue
         visited.add(package_name)
-        package_dir = project_root / ".memingo" / "packages" / package_name
-        record = dependencies.get(package_name, {})
-        entry = record.get("entry", "main.mgo") if isinstance(record, dict) else "main.mgo"
-        if not isinstance(entry, str) or not entry:
-            continue
-        packages_root = (project_root / ".memingo" / "packages").resolve()
-        package_root = package_dir.resolve()
-        if package_root != packages_root and packages_root not in package_root.parents:
-            continue
-        entry_path = (package_dir / entry).resolve()
-        if entry_path != package_root and package_root not in entry_path.parents:
-            continue
+        if package_name.startswith("./"):
+            entry_path = (project_root / package_name).resolve()
+            if entry_path.suffix.lower() != ".mgo" or project_root not in entry_path.parents:
+                continue
+        else:
+            if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*$", package_name):
+                continue
+            package_dir = project_root / ".memingo" / "packages" / package_name
+            record = dependencies.get(package_name, {})
+            entry = record.get("entry", "main.mgo") if isinstance(record, dict) else "main.mgo"
+            if not isinstance(entry, str) or not entry:
+                continue
+            packages_root = (project_root / ".memingo" / "packages").resolve()
+            package_root = package_dir.resolve()
+            if package_root != packages_root and packages_root not in package_root.parents:
+                continue
+            entry_path = (package_dir / entry).resolve()
+            if entry_path != package_root and package_root not in entry_path.parents:
+                continue
         if not entry_path.is_file():
             continue
         try:
@@ -222,22 +229,29 @@ def _borrowed_semantic_namespaces(program, project_root):
         dependencies = {}
 
     def package_exports(package_name, visited):
-        if package_name in visited or not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*$", package_name):
+        if package_name in visited:
             return {}
         visited = set(visited)
         visited.add(package_name)
-        package_dir = project_root / ".memingo" / "packages" / package_name
-        record = dependencies.get(package_name, {})
-        entry = record.get("entry", "main.mgo") if isinstance(record, dict) else "main.mgo"
-        if not isinstance(entry, str) or not entry:
-            return {}
-        packages_root = (project_root / ".memingo" / "packages").resolve()
-        package_root = package_dir.resolve()
-        if package_root != packages_root and packages_root not in package_root.parents:
-            return {}
-        entry_path = (package_dir / entry).resolve()
-        if entry_path != package_root and package_root not in entry_path.parents:
-            return {}
+        if package_name.startswith("./"):
+            entry_path = (project_root / package_name).resolve()
+            if entry_path.suffix.lower() != ".mgo" or project_root not in entry_path.parents:
+                return {}
+        else:
+            if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*$", package_name):
+                return {}
+            package_dir = project_root / ".memingo" / "packages" / package_name
+            record = dependencies.get(package_name, {})
+            entry = record.get("entry", "main.mgo") if isinstance(record, dict) else "main.mgo"
+            if not isinstance(entry, str) or not entry:
+                return {}
+            packages_root = (project_root / ".memingo" / "packages").resolve()
+            package_root = package_dir.resolve()
+            if package_root != packages_root and packages_root not in package_root.parents:
+                return {}
+            entry_path = (package_dir / entry).resolve()
+            if entry_path != package_root and package_root not in entry_path.parents:
+                return {}
         if not entry_path.is_file():
             return {}
         try:
@@ -510,13 +524,13 @@ def repl() -> int:
             return 0
 
 
-def run_project(directory=".") -> int:
+def run_project(directory=".", program_arguments=None) -> int:
     try:
         _, _, entry = resolve_entry(directory)
     except (FileNotFoundError, OSError, ValueError) as error:
         print(f"Memingo error: {error}", file=sys.stderr)
         return 1
-    return run_file(str(entry))
+    return run_file(str(entry), program_arguments)
 
 
 def run_dev(directory=".", interval=0.5) -> int:
@@ -784,6 +798,7 @@ def _main(argv=None) -> int:
 
     run_parser = subparsers.add_parser("run", help="Run a project or .mgo file")
     run_parser.add_argument("path", nargs="?", default=None)
+    run_parser.add_argument("program_arguments", nargs=argparse.REMAINDER, help="Arguments passed to program_args()")
 
     debug_parser = subparsers.add_parser("debug", help="Run a file and collect a statement-by-statement debug trace")
     debug_parser.add_argument("path", help="Memingo .mgo source file")
@@ -899,12 +914,15 @@ def _main(argv=None) -> int:
             success(f"Manifest: {manifest}")
         return 0
     if args.command == "run":
+        arguments = args.program_arguments
+        if arguments[:1] == ["--"]:
+            arguments = arguments[1:]
         if args.path:
             target = Path(args.path)
             if target.is_dir():
-                return run_project(target)
-            return run_file(args.path)
-        return run_project(".")
+                return run_project(target, arguments)
+            return run_file(args.path, arguments)
+        return run_project(".", arguments)
     if args.command == "debug":
         try:
             breakpoints = [int(value) for value in args.breakpoints.split(",") if value.strip()]

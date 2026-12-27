@@ -1,0 +1,23 @@
+# MingoTerm application policy is written in Memingo.
+ritual terminal_profile() {
+    drop {
+        id: "mingoterm",
+        title: "MingoTerm",
+        width: 920,
+        height: 580,
+        font: "Monospace 11",
+        theme: "Dark",
+        scrollback: 12000,
+        shell: "",
+        cwd: ""
+    }
+}
+
+ritual self_test() {
+    vibe profile = terminal_profile()
+    drop profile.title == "MingoTerm" && profile.scrollback == 12000
+}
+
+ritual open_terminal(arguments) {
+    drop gui.terminal(terminal_profile(), arguments)
+}

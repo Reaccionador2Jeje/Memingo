@@ -172,6 +172,33 @@
         "license": "BSD-3-Clause",
         "homepage": "https://github.com/Reaccionador2Jeje/Memingo"
       },
+      "mingoterm": {
+        "type": "application",
+        "executables": {
+          "mingoterm": "cli.mgo"
+        },
+        "description": "Native GTK terminal emulator with tabs, split panes, profiles and real PTY sessions",
+        "latest": "0.1.0",
+        "versions": {
+          "0.1.0": {
+            "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/mingoterm-0.1.0.zip",
+            "sha256": "21ee234250163c3b76d8bfd6be897c22fc7c979d19e40c286acb9c83257b0001",
+            "executables": {
+              "mingoterm": "cli.mgo"
+            }
+          }
+        },
+        "desktop": {
+          "name": "MingoTerm",
+          "exec": "mingoterm",
+          "icon": "mingoterm.svg",
+          "category": "System",
+          "comment": "Terminal emulator for Linux",
+          "backend": "gtk3-vte"
+        },
+        "license": "BSD-3-Clause",
+        "homepage": "https://github.com/Reaccionador2Jeje/Memingo"
+      },
       "randomkit": {
         "type": "library",
         "executables": {},

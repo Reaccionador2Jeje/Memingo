@@ -174,3 +174,54 @@ mgoa remove-app hello-command
 ```
 
 This is distinct from `mgoa add`, which installs a library into the current project's `.memingo/packages/`. A package without an `[executables]` table remains a project dependency, not a terminal command. MGOA refuses to overwrite an existing command that it does not already own.
+
+
+## Native graphical applications on Linux
+
+For a Memingo desktop application, declare an executable and desktop integration:
+
+```toml
+[package]
+name = "example-app"
+version = "0.1.0"
+type = "application"
+entry = "main.mgo"
+
+[executables]
+example-app = "main.mgo"
+
+[desktop]
+name = "Example App"
+exec = "example-app"
+category = "Utility"
+icon = "icon.svg"
+comment = "Example desktop application"
+```
+
+MGOA creates executable wrappers in `~/.local/bin` (or the configured
+`MGOA_BIN_DIR`) and a desktop entry in
+`${XDG_DATA_HOME:-~/.local/share}/applications`. The menu entry uses the absolute
+wrapper path. The package can be installed without sudo, run from any directory
+and removed by `mgoa remove-app example-app`. Use `mgoa update-app example-app`
+to reinstall the latest registry version. Shell startup files are configured by
+Memingo's installer; open a fresh terminal after initial runtime installation.
+
+The interpreter exposes `program_args()` for command arguments (including
+flags and spaces), `program_is_entry()` to distinguish direct execution from
+imports, and `borrow "./helper.mgo" as helper` for local project-relative
+modules. Relative module imports are restricted to the project directory.
+
+### MingoTerm and VTE
+
+MingoTerm configures its native terminal through `gui.terminal(profile, args)`.
+It uses GTK 3 and VTE's PTY engine rather than a text widget. A graphical session and
+the distribution's PyGObject packages are required. For Debian, Ubuntu and AnduinOS:
+
+```sh
+sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91
+mgoa install mingoterm
+mingoterm
+```
+
+The optional manifest setting `backend = "gtk3-vte"` lets MGOA report the
+required native libraries without attempting privileged package installation.

@@ -16,7 +16,7 @@ class ConfigTests(unittest.TestCase):
         match = re.search(r'^version = "([^"]+)"', pyproject, re.MULTILINE)
         self.assertIsNotNone(match)
         self.assertEqual(memingo.__version__, version)
-        self.assertEqual(match.group(1), version)
+        self.assertEqual(match.group(1), re.sub(r"-alpha\.(\d+)$", r"a\1", version))
 
     def test_shared_defaults(self):
         self.assertTrue(DEFAULT_REGISTRY.endswith("/api/mgoa/registry"))
@@ -26,3 +26,4 @@ class ConfigTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
