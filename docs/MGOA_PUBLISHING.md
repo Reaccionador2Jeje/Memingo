@@ -211,6 +211,49 @@ flags and spaces), `program_is_entry()` to distinguish direct execution from
 imports, and `borrow "./helper.mgo" as helper` for local project-relative
 modules. Relative module imports are restricted to the project directory.
 
+### Application icon compiler (Memingo 1.0 alpha 5)
+
+Declare `icon = "assets/icon.svg"` (or a PNG) in `[desktop]`. Icons must
+be regular, package-relative files, not symbolic links, URLs or paths outside
+the project. SVG supports static, self-contained artwork with shapes, text,
+gradients, masks and local references; scripts, external references, DTDs,
+embedded images and style sheets are rejected. PNG files are limited to
+4096 × 4096 pixels and both source formats to 8 MiB.
+
+```sh
+# Optional Linux rasterizer (already available on many GTK desktops)
+sudo apt install python3-gi gir1.2-gdkpixbuf-2.0 librsvg2-common
+memingo icon check .
+memingo icon build . --output dist/icons
+memingo build .
+mgoa install .
+```
+
+The icon compiler generates transparent, aspect-preserving PNGs at 16, 24,
+32, 48, 64, 96, 128, 256 and 512 pixels and preserves the original scalable SVG.
+`memingo build` compiles the assets into the build directory alongside the
+project archive; the archive always includes the source icon. MGOA validates it
+during publication and compiles it again offline during installation. All
+registered icons live under `${XDG_DATA_HOME:-~/.local/share}/icons/hicolor`
+(or `/usr/local/share/icons/hicolor` for a system install). The menu's
+`Icon=mgoa-example-app` uses this stable name across upgrades, and
+`StartupWMClass` identifies the matching native window. If the optional
+rasterizer is missing, MGOA keeps the SVG or original PNG and reports a warning.
+
+The manifest icon is applied automatically by `gui.window` (Tk) and
+`gui.terminal` (GTK/VTE). For Tk you can also set a package-relative icon
+explicitly: `gui.window("Example", 640, 480, "assets/icon.png")` or
+`window.set_icon("assets/other.png")`. `gui.app_icon()` returns the resolved
+manifest asset path or an empty string. Tk requires the optional renderer for
+SVG window icons. Manual launches with `memingo run .` select the declared
+desktop executable. Dock/taskbar presentation depends on the desktop shell.
+
+Use `mgoa doctor example-app` to detect missing or modified icon assets,
+`mgoa repair example-app` to rebuild them locally, and
+`mgoa remove-app example-app` to unregister them. Previously installed
+applications can gain icon integration using repair without republishing their
+unchanged packages.
+
 ### MingoTerm and VTE
 
 MingoTerm configures its native terminal through `gui.terminal(profile, args)`.

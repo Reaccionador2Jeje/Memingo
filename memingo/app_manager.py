@@ -14,7 +14,7 @@ from .mgoa import (
     PackageError, ResolvedPackage, CURATED_RAW_INDEX, DEFAULT_REGISTRY,
     _app_install_paths, _catalog, _install_resolved_app, _package_digest,
     _registry_url, _resolve_catalog_release, _validate_package_name,
-    _validate_version, _owned_launcher, _load_toml,
+    _validate_version, _owned_launcher, _load_toml, _icon_root, _icon_target,
 )
 
 
@@ -132,10 +132,25 @@ def _check_one(data_root, bin_root, name, system):
                     issues.append("Desktop entry has been modified")
                 if record.get("desktop") != str(desktop):
                     issues.append("Desktop entry path is not registered")
-                icon = meta["desktop"].get("icon")
-                if icon and (not isinstance(icon, str) or payload.resolve() not in (payload / icon).resolve().parents
-                             or not (payload / icon).is_file()):
-                    issues.append("Application icon missing or unsafe")
+                from .icons import manifest_icon
+                icon = manifest_icon(payload, meta)
+                icon_root = _icon_root(data_root, system)
+                managed = record.get("icons")
+                if managed is None and icon:
+                    notes.append("Legacy icon installation; run mgoa repair to register theme icons")
+                elif managed is not None:
+                    if not isinstance(managed, dict):
+                        issues.append("Invalid managed icon checksums")
+                    else:
+                        for relative, digest in managed.items():
+                            target = _icon_target(icon_root, name, relative)
+                            if not target.is_file() or _sha(target) != digest:
+                                issues.append(f"Installed icon missing or modified: {relative}")
+                        if icon and not managed:
+                            notes.append("Only source icon installed; optional PNG compiler unavailable")
+                        if icon and managed and desktop.is_file():
+                            if f"Icon=mgoa-{name}" not in desktop.read_text(encoding="utf-8").splitlines():
+                                issues.append("Desktop entry does not reference its registered icon")
                 if meta["desktop"].get("backend") == "gtk3-vte":
                     from .terminal import available, DEPENDENCIES
                     if not available():

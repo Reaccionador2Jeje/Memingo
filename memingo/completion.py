@@ -1,5 +1,5 @@
 MEMINGO_COMMANDS = (
-    "repl doctor update-self init run package-cli eval check stats info deps clean dev build test serve ide",
+    "repl doctor update-self init run package-cli eval check stats info deps clean dev build icon test serve ide",
     "add remove install update fmt completion",
 )
 

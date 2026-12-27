@@ -274,7 +274,7 @@ class Interpreter:
         for name, value in namespaces(self.project_directory).items():
             self.global_environment.define(name, value)
         from .gui import namespace as gui_namespace
-        self.global_environment.define("gui", gui_namespace(lambda fn, args: fn.call(self, args) if isinstance(fn, MemingoFunction) else fn(*args)))
+        self.global_environment.define("gui", gui_namespace(lambda fn, args: fn.call(self, args) if isinstance(fn, MemingoFunction) else fn(*args), self.project_directory))
         self.builtin_environment = self.global_environment
         self.global_environment = Environment(self.builtin_environment)
         self.api_host = "127.0.0.1"

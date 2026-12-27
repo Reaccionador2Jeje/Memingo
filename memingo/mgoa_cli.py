@@ -263,6 +263,8 @@ def main(argv=None):
                 success(f"Command available: {command}")
             if installed.get("desktop"):
                 success("Desktop application registered: " + installed["desktop"])
+            if installed.get("icons"):
+                success(f"Registered {len(installed['icons'])} application icon assets")
             for warning in installed.get("warnings", []):
                 info(warning)
             if not args.system:
@@ -361,6 +363,8 @@ def main(argv=None):
                     success(f"Command available globally: {command}")
                 if installed.get("desktop"):
                     success("Desktop application registered: " + installed["desktop"])
+                if installed.get("icons"):
+                    success(f"Registered {len(installed['icons'])} application icon assets")
                 for warning in installed.get("warnings", []):
                     info(warning)
                 if not args.system:

@@ -99,6 +99,8 @@ def normalize_options(options):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", app_id):
         raise ValueError("invalid terminal application id")
     settings = {
+        "desktop_id": str(options.get("desktop_id", "")),
+        "icon_path": str(options.get("icon_path", "")),
         "id": app_id, "title": str(options.get("title", "Memingo Terminal")),
         "app_version": str(options.get("app_version", "1.0")),
         "width": int(options.get("width", 900)), "height": int(options.get("height", 580)),
@@ -122,7 +124,11 @@ def normalize_options(options):
         raise ValueError("invalid terminal window size")
     if not 100 <= settings["scrollback"] <= 200000:
         raise ValueError("scrollback must be between 100 and 200000 lines")
-    for key in ("title", "font", "shell", "cwd", "app_version"):
+    if settings["desktop_id"] and not re.fullmatch(r"mgoa-[A-Za-z0-9][A-Za-z0-9._-]*", settings["desktop_id"]):
+        raise ValueError("invalid desktop application id")
+    if settings["icon_path"] and not Path(settings["icon_path"]).is_absolute():
+        raise ValueError("invalid terminal icon path")
+    for key in ("title", "font", "shell", "cwd", "app_version", "icon_path"):
         if "\x00" in settings[key]:
             raise ValueError("invalid terminal setting")
     return settings
@@ -329,9 +335,18 @@ def create_application(defaults, initial_cwd=None, shell_override=None, theme_ov
             self.zoomed = []
             self.zoomed_term = None
             self.closing = False
+            if settings["desktop_id"]:
+                GLib.set_prgname(settings["desktop_id"])
             self.window = Gtk.Window(title=settings["title"])
+            if settings["desktop_id"]:
+                self.window.set_wmclass(settings["desktop_id"], settings["desktop_id"])
             self.window.set_default_size(settings["width"], settings["height"])
             self.window.set_icon_name("utilities-terminal")
+            if settings["icon_path"]:
+                try:
+                    self.window.set_icon_from_file(settings["icon_path"])
+                except (GLib.Error, OSError) as exc:
+                    print(f"MingoTerm window icon: {exc}", file=sys.stderr)
             self.window.connect("delete-event", self.on_close)
             self.window.connect("destroy", self.on_destroy)
             self.root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)

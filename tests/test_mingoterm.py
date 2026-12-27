@@ -26,6 +26,8 @@ class MingoTermTests(unittest.TestCase):
             self.assertEqual(profile["title"], "MingoTerm")
             self.assertEqual(profile["scrollback"], 12000)
             self.assertEqual(profile["theme"], "Midnight")
+            self.assertEqual(profile["icon_path"], str(PACKAGE / "mingoterm.svg"))
+            self.assertEqual(profile["desktop_id"], "mgoa-mingoterm")
             self.assertTrue(profile["sidebar"])
             self.assertEqual(args, ["--shell", "/bin/bash"])
         self.assertEqual(main(["check", str(PACKAGE)]), 0)
@@ -131,7 +133,11 @@ class MingoTermTests(unittest.TestCase):
                 self.assertIn("Terminal=false", text)
                 self.assertIn("Categories=System;TerminalEmulator;", text)
                 icon = next(line.split("=", 1)[1] for line in text.splitlines() if line.startswith("Icon="))
-                self.assertTrue(Path(icon).is_file())
+                self.assertEqual(icon, "mgoa-mingoterm")
+                icon = data_home / "icons/hicolor/scalable/apps/mgoa-mingoterm.svg"
+                self.assertTrue(icon.is_file())
+                self.assertIn("StartupWMClass=mgoa-mingoterm", text)
+                self.assertIn(str(icon), result["icons"])
                 self.assertTrue(result["warnings"])
                 self.assertEqual(list_apps()[0]["name"], "mingoterm")
                 # General launcher: real installed executable from an unrelated directory.
@@ -187,8 +193,10 @@ class MingoTermTests(unittest.TestCase):
         if not ready:
             self.skipTest("No graphical display")
         with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"XDG_CONFIG_HOME": td}):
-            app = create_application(normalize_options({"id": "mingoterm-test", "dark_chrome": True, "width": 1060, "height": 660, "theme": "Midnight"}), td, "/bin/sh")
+            app = create_application(normalize_options({"id": "mingoterm-test", "dark_chrome": True, "width": 1060, "height": 660, "theme": "Midnight", "desktop_id": "mgoa-mingoterm", "icon_path": str(PACKAGE / "mingoterm.svg")}), td, "/bin/sh")
             try:
+                self.assertIsNotNone(app.window.get_icon())
+                self.assertGreater(app.window.get_icon().get_width(), 0)
                 self.assertEqual(app.notebook.get_n_pages(), 1)
                 self.assertTrue(app.panes[app.active()]["alive"])
                 app.new_tab()

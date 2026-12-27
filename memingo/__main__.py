@@ -297,6 +297,13 @@ def check_sources(paths, syntax_only=False) -> int:
     for input_path in paths:
         path = Path(input_path)
         if path.is_dir():
+            from .icons import find_manifest, manifest_icon
+            try:
+                root, metadata = find_manifest(path)
+                manifest_icon(root, metadata)
+            except (ValueError, OSError, PackageError) as exc:
+                error(f"Invalid application icon: {exc}")
+                return 1
             excluded = {".git", ".memingo", "dist", "__pycache__", "node_modules", ".venv"}
             files.extend(
                 source_file for source_file in sorted(path.rglob("*.mgo"))
@@ -526,8 +533,24 @@ def repl() -> int:
 
 def run_project(directory=".", program_arguments=None) -> int:
     try:
-        _, _, entry = resolve_entry(directory)
-    except (FileNotFoundError, OSError, ValueError) as error:
+        from .icons import find_manifest
+        root, metadata = find_manifest(directory)
+        if not metadata:
+            _, _, entry = resolve_entry(directory)
+        else:
+            package = metadata.get("package")
+            if not isinstance(package, dict):
+                raise ValueError("Manifest is missing a [package] section")
+            relative = package.get("entry", "main.mgo")
+            desktop = metadata.get("desktop")
+            if isinstance(desktop, dict):
+                relative = metadata.get("executables", {}).get(desktop.get("exec"), relative)
+            if not isinstance(relative, str) or not relative.strip():
+                raise ValueError("[package].entry must be a non-empty string")
+            entry = (root / relative).resolve()
+            if root not in entry.parents:
+                raise ValueError("Project entry must stay inside the project")
+    except (FileNotFoundError, OSError, ValueError, PackageError) as error:
         print(f"Memingo error: {error}", file=sys.stderr)
         return 1
     return run_file(str(entry), program_arguments)
@@ -570,16 +593,35 @@ def _project_signature(directory):
 
 
 def build_project(directory=".", output="dist") -> int:
-    manifest, _, entry = resolve_entry(directory)
+    from .icons import find_manifest, manifest_icon, build_icons
+    root, manifest = find_manifest(directory)
+    if not manifest:
+        manifest, _, entry = resolve_entry(directory)
+    else:
+        package = manifest.get("package")
+        if not isinstance(package, dict):
+            raise ValueError("Manifest is missing a [package] section")
+        relative = package.get("entry", "main.mgo")
+        if not isinstance(relative, str) or not relative.strip():
+            raise ValueError("[package].entry must be a non-empty string")
+        entry = (root / relative).resolve()
+        if root not in entry.parents:
+            raise ValueError("Package entry must stay inside the project")
     package = manifest.get("package", {})
-    root = Path(directory).resolve()
     if not entry.is_file():
         print(f"Memingo error: Missing entry file: {entry}", file=sys.stderr)
         return 1
 
+    icon = manifest_icon(root, manifest)
     output_dir = (root / output).resolve()
+    if icon:
+        written, note = build_icons(root, output_dir / "icons")
+        success(f"Compiled {len(written)} icon asset(s) in {output_dir / 'icons'}")
+        if note:
+            warning(note)
     output_dir.mkdir(parents=True, exist_ok=True)
-    package_name = package.get("name", "memingo-app")
+    from .mgoa import _validate_package_name
+    package_name = _validate_package_name(package.get("name", "memingo-app"))
     archive = output_dir / f"{package_name}.zip"
     ignored = {".git", ".memingo", "__pycache__", "node_modules", ".venv", ".env", output_dir.name}
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as bundle:
@@ -837,6 +879,11 @@ def _main(argv=None) -> int:
     build_parser.add_argument("directory", nargs="?", default=".")
     build_parser.add_argument("-o", "--output", default="dist")
 
+    icon_parser = subparsers.add_parser("icon", help="Validate or compile graphical app icons")
+    icon_parser.add_argument("action", choices=["check", "build"])
+    icon_parser.add_argument("directory", nargs="?", default=".")
+    icon_parser.add_argument("-o", "--output", type=Path, help="Icon build directory (default: dist/icons)")
+
     test_parser = subparsers.add_parser("test", help="Run tests")
     test_parser.add_argument("directory", nargs="?", default=".")
     test_parser.add_argument("-p", "--pattern", default="test*.py")
@@ -981,6 +1028,22 @@ def _main(argv=None) -> int:
             return build_project(args.directory, args.output)
         except (FileNotFoundError, OSError, ValueError) as exception:
             error(f"Memingo build error: {exception}")
+            return 1
+    if args.command == "icon":
+        from .icons import build_icons
+        try:
+            written, note = build_icons(args.directory, args.output, check=args.action == "check")
+            if args.action == "check":
+                success("Application icon is valid")
+            else:
+                success(f"Compiled {len(written)} icon asset(s)")
+                for path in written:
+                    info(str(path))
+                if note:
+                    warning(note)
+            return 0
+        except (ValueError, OSError, PackageError) as exc:
+            error(f"Icon error: {exc}")
             return 1
     if args.command == "test":
         return run_tests(args.directory, args.pattern)

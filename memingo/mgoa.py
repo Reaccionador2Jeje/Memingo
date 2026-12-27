@@ -686,6 +686,38 @@ def _owned_launcher(wrapper, package_root, previous):
     return content.startswith("#!/bin/sh\n") and str(package_root) in content
 
 
+def _icon_root(data_root, system):
+    return Path("/usr/local/share/icons") if system else data_root.parent.parent / "icons"
+
+
+def _icon_target(root, name, relative):
+    from .icons import theme_paths
+    if relative not in theme_paths(name):
+        raise PackageError("Invalid managed icon path")
+    target = root / relative
+    if any(p.is_symlink() for p in (target, *target.parents)
+           if p == root or root in p.parents):
+        raise PackageError(f"Symbolic link in icon installation path: {target}")
+    return target
+
+
+def _refresh_icon_theme(root):
+    theme = root / "hicolor"
+    if not theme.is_dir() or theme.is_symlink():
+        return
+    # A local hicolor directory inherits the installed system index.theme.
+    # Touch its root so desktop icon loaders invalidate stale lookups.
+    import subprocess
+    try:
+        os.utime(theme, None)
+        cache = shutil.which("gtk-update-icon-cache")
+        if cache:
+            subprocess.run([cache, "-f", "-t", str(theme)], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=10, check=False)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def install_app(spec, registry_url=None, system=False):
     """Install declared commands or generate a CLI for a library package."""
     return _install_resolved_app(resolve_package(spec, registry_url), system)
@@ -742,6 +774,8 @@ def _install_resolved_app_locked(resolved, system, data_root, bin_root):
     desktop_text = None
     desktop_path = None
     warnings = []
+    icon_assets = {}
+    icon_root = _icon_root(data_root, system)
     if desktop is not None:
         if generated:
             raise PackageError("Graphical applications must declare [executables]")
@@ -772,14 +806,20 @@ def _install_resolved_app_locked(resolved, system, data_root, bin_root):
             desktop_text = desktop_text.replace(f"Categories={category};", f"Categories={category};TerminalEmulator;")
         elif backend is not None:
             raise PackageError(f"Unknown desktop backend: {backend}")
-        icon = desktop.get("icon")
-        if icon:
-            if not isinstance(icon, str):
-                raise PackageError("Desktop icon must be a relative file path")
-            icon_path = (source / icon).resolve()
-            if source.resolve() not in icon_path.parents or not icon_path.is_file() or any(c in str(icon_path) for c in "\r\n"):
-                raise PackageError("Invalid desktop icon")
-            desktop_text += f"Icon={data_root / name / version / icon_path.relative_to(source.resolve())}\n"
+        from .icons import manifest_icon, compile_icon
+        try:
+            icon = manifest_icon(source, metadata)
+            if icon:
+                icon_assets, note = compile_icon(name, icon)
+                if note:
+                    warnings.append(note)
+                icon_value = "mgoa-" + name if icon_assets else str(data_root / name / version / icon.path.relative_to(source.resolve()))
+                if any(c in icon_value for c in "\r\n\x00\\"):
+                    raise ValueError("Unsupported characters in icon path")
+                desktop_text += f"Icon={icon_value}\n"
+            desktop_text += f"StartupWMClass=mgoa-{name}\n"
+        except (ValueError, OSError) as exc:
+            raise PackageError(f"Invalid application icon: {exc}") from exc
     package_root = data_root / name
     destination = package_root / version
     if package_root.is_symlink() or destination.is_symlink():
@@ -854,7 +894,22 @@ def _install_resolved_app_locked(resolved, system, data_root, bin_root):
         if canonical_desktop.is_file() and not canonical_desktop.is_symlink():
             old_desktop = canonical_desktop
 
-    written_paths = [*commands_content, *old_wrappers, owner_file]
+    previous_icons = previous.get("icons", {})
+    if not isinstance(previous_icons, dict):
+        raise PackageError("Invalid icon installation record")
+    icon_files = {}
+    for relative, content in icon_assets.items():
+        target = _icon_target(icon_root, name, relative)
+        if target.exists() and relative not in previous_icons:
+            raise PackageError(f"Icon already belongs to another program: {target}")
+        icon_files[target] = content
+    stale_icons = []
+    for relative in set(previous_icons) - set(icon_assets):
+        target = _icon_target(icon_root, name, relative)
+        if target.is_file():
+            stale_icons.append(target)
+
+    written_paths = [*commands_content, *old_wrappers, *icon_files, *stale_icons, owner_file]
     if desktop_path is not None:
         written_paths.append(desktop_path)
     if old_desktop is not None:
@@ -880,6 +935,8 @@ def _install_resolved_app_locked(resolved, system, data_root, bin_root):
             "installed_at": datetime.now(timezone.utc).isoformat(),
         }
         if desktop_path is not None:
+            record["icons"] = {relative: hashlib.sha256(content).hexdigest()
+                               for relative, content in icon_assets.items()}
             record["desktop"] = str(desktop_path)
             record["desktop_sha256"] = hashlib.sha256(desktop_text.encode("utf-8")).hexdigest()
         displaced = False
@@ -894,6 +951,10 @@ def _install_resolved_app_locked(resolved, system, data_root, bin_root):
                 _atomic_file(path, content, 0o755)
             for old in old_wrappers:
                 old.unlink()
+            for path, content in icon_files.items():
+                _atomic_file(path, content)
+            for path in stale_icons:
+                path.unlink()
             if desktop_path is not None:
                 _atomic_file(desktop_path, desktop_text.encode("utf-8"))
             if old_desktop is not None:
@@ -912,7 +973,10 @@ def _install_resolved_app_locked(resolved, system, data_root, bin_root):
                 else:
                     _atomic_file(path, snapshot[0], snapshot[1])
             raise PackageError(f"Installation rolled back: {exc}") from exc
+    if icon_files or stale_icons:
+        _refresh_icon_theme(icon_root)
     return {"name": name, "version": version, "commands": sorted(commands), "wrappers": wrappers,
+            "icons": [str(path) for path in icon_files],
             "desktop": str(desktop_path) if desktop_path else None, "warnings": warnings,
             "source": record["source"], "approved": record["approved"], "kind": record["kind"]}
 
@@ -984,6 +1048,11 @@ def _remove_app_locked(name, system, data_root, bin_root):
         raise PackageError(f"Cannot read installation record for '{name}': {error}")
     if not isinstance(record, dict) or record.get("name") != name:
         raise PackageError("Invalid application record")
+    icon_root = _icon_root(data_root, system)
+    managed = record.get("icons", {})
+    if not isinstance(managed, dict):
+        raise PackageError("Invalid icon installation record")
+    icon_files = [_icon_target(icon_root, name, relative) for relative in managed]
     for command in record.get("commands", {}):
         _validate_package_name(command, "executable command")
         wrapper = bin_root / command
@@ -994,6 +1063,11 @@ def _remove_app_locked(name, system, data_root, bin_root):
         desktop_path = desktop_root / ("mgoa-" + name + ".desktop")
         if desktop_path.is_file() and not desktop_path.is_symlink():
             desktop_path.unlink()
+    for path in icon_files:
+        if path.is_file():
+            path.unlink()
+    if icon_files:
+        _refresh_icon_theme(icon_root)
     shutil.rmtree(package_root)
     return True
 
@@ -1103,9 +1177,15 @@ def publish_package(directory=".", output="dist"):
     if not manifest_path.exists():
         raise PackageError("Missing memingo.toml or package.toml")
 
-    package = _load_toml(manifest_path).get("package")
+    metadata = _load_toml(manifest_path)
+    package = metadata.get("package")
     if not isinstance(package, dict):
         raise PackageError(f"Manifest is missing a [package] section: {manifest_path}")
+    from .icons import manifest_icon
+    try:
+        manifest_icon(root, metadata)
+    except (ValueError, OSError) as exc:
+        raise PackageError(f"Invalid application icon: {exc}") from exc
     name = _validate_package_name(package.get("name"))
     version = _validate_version(package.get("version"))
     entry = package.get("entry", "main.mgo")
