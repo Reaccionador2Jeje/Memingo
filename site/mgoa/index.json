@@ -216,6 +216,33 @@
         "license": "BSD-3-Clause",
         "homepage": "https://github.com/Reaccionador2Jeje/Memingo"
       },
+      "mingovm": {
+        "type": "application",
+        "executables": {
+          "mingovm": "main.mgo"
+        },
+        "description": "Native Memingo virtual machine manager for QEMU, KVM and cross-architecture emulation",
+        "latest": "0.1.0",
+        "versions": {
+          "0.1.0": {
+            "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/mingovm-0.1.0.zip",
+            "sha256": "c166fb529bcc5f2211bf83ee0dffa3ef96fa3bee822fe1390befe306259fb816",
+            "executables": {
+              "mingovm": "main.mgo"
+            }
+          }
+        },
+        "desktop": {
+          "name": "MingoVM",
+          "exec": "mingovm",
+          "category": "System",
+          "comment": "Manage virtual machines and emulators",
+          "icon": "mingovm.svg",
+          "backend": "tk"
+        },
+        "license": "BSD-3-Clause",
+        "homepage": "https://github.com/Reaccionador2Jeje/Memingo"
+      },
       "randomkit": {
         "type": "library",
         "executables": {},
