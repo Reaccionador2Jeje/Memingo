@@ -2,7 +2,7 @@
 set -eu
 
 REPO="Reaccionador2Jeje/Memingo"
-BRANCH="main"
+BRANCH="${MEMINGO_BRANCH:-v1-runtime}"
 ARCHIVE_URL="https://github.com/${REPO}/archive/refs/heads/${BRANCH}.tar.gz"
 
 info() { printf '[Memingo] %s\n' "$*"; }
@@ -37,3 +37,4 @@ sh "$SOURCE_DIR/scripts/install.sh"
 info "Instalación finalizada."
 info "Si los comandos no aparecen, ejecuta: export PATH=\"\$HOME/.local/bin:\$PATH\""
 info "Después prueba: memingo --version && mgoa --version"
+

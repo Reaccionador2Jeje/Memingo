@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 set -eu
 
-REPO_URL=${MEMINGO_REPO_URL:-https://github.com/Reaccionador2Jeje/Memingo/archive/refs/heads/main.zip}
+REPO_URL=${MEMINGO_REPO_URL:-https://github.com/Reaccionador2Jeje/Memingo/archive/refs/heads/v1-runtime.zip}
 INSTALL_DIR=${MEMINGO_INSTALL_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/memingo}
 BIN_DIR=${MEMINGO_BIN_DIR:-$HOME/.local/bin}
 PYTHON=${MEMINGO_PYTHON:-}
