@@ -263,6 +263,7 @@ ritual select_machine(index) {
     ui.boot.set(p.boot)
     ui.display.set(p.display)
     ui.logs.set(datastore.tail(vm_log(p)))
+    refresh_overview()
     message(p.name + " — " + label_state(p))
 }
 
@@ -293,6 +294,7 @@ ritual save_machine() {
     profiles[selected] = p
     when !persist() { profiles[selected] = old; drop cringe }
     refresh()
+    refresh_overview()
     message("Saved " + p.name)
     drop based
 }
@@ -689,29 +691,73 @@ ritual show_sources() {
     when contains(keys(download_urls),name) { message(download_urls[name]); ui.logs.set(download_urls[name]) } nah { message("Use the official OS publisher download page.") }
 }
 
+
+ritual overview(p) {
+    vibe text = p.name+"\n\nArchitecture: "+p.arch+"\nState: "+label_state(p)
+    text = text+"\n\nSYSTEM\nMemory: "+p.ram+" MiB\nProcessors: "+p.cores+"\nAcceleration: "+p.accel
+    text = text+"\n\nSTORAGE\nFormat: "+p.format+"\nDisk: "+p.disk+"\nOptical media: "+p.iso+"\nBoot: "+p.boot
+    text = text+"\n\nDEVICES\nDisplay: "+p.display+"\nNetworking: "+p.network+"\nFirmware: "+p.firmware
+    drop text
+}
+ritual refresh_overview() {
+    vibe p = selected_profile()
+    when p == ghost { ui.summary.set("No machine selected. Create a machine or use the OS catalog."); drop ghost }
+    ui.summary.set(overview(p))
+}
+ritual search_machine() {
+    vibe term = lower(trim(ui.search.get()))
+    vibe i = 0
+    grind i < headcount(profiles) {
+        when contains(lower(profiles[i].name),term) { select_index(i); drop ghost }
+        i = i+1
+    }
+    message("No matching machine.")
+}
+ritual show_library() {
+    vibe count = 0
+    vibe i = 0
+    grind i < headcount(profiles) {
+        when active(profiles[i]) { count = count+1 }
+        i = i+1
+    }
+    message("Library: "+headcount(profiles)+" machines | "+count+" active")
+}
+
 ritual show_window() {
-    ui.win = gui.window("MingoVM — Virtual Machine Manager",1080,720)
+    ui.win = gui.window("MingoVM — Virtual Machine Manager",1180,760)
     ui.win.minsize(880,610)
+    ui.win.label("MingoVM | Virtual Machine Manager")
     vibe bar = ui.win.row()
     bar.button("New",add_machine)
     bar.button("Duplicate",duplicate_machine)
     bar.button("Remove",remove_machine)
     bar.button("Save",save_machine)
-    bar.button("Start",start_machine)
-    bar.button("Pause",pause_vm)
-    bar.button("Resume",resume_vm)
-    bar.button("Shutdown",shutdown_vm)
-    bar.button("Reset",restart_vm)
-    bar.button("Power off",poweroff_vm)
+    vibe controls = ui.win.row()
+    controls.button("Start",start_machine)
+    controls.button("Pause",pause_vm)
+    controls.button("Resume",resume_vm)
+    controls.button("Shutdown",shutdown_vm)
+    controls.button("Reset",restart_vm)
+    controls.button("Power off",poweroff_vm)
     vibe sides = ui.win.split("horizontal")
     vibe left = sides[0]
     vibe right = sides[1]
     left.label("Virtual machines")
+    vibe searchrow = left.row()
+    ui.search = searchrow.entry("",18)
+    searchrow.button("Find",search_machine)
     ui.table = left.table(["Name","Architecture","State"],select_machine,[145,85,95])
     left.button("Refresh status",query_vm)
-    left.button("Clone with disk…",clone_disk_machine)
-    left.button("Host diagnostics",show_doctor)
+    vibe library = left.group("Machine tools")
+    library.button("Clone with disk…",clone_disk_machine)
+    library.button("Host diagnostics",show_doctor)
     vibe tabs = right.tabs()
+    vibe home = tabs.add("Overview")
+    home.label("Machine details")
+    ui.summary = home.textbox("Create a virtual machine to get started.",based)
+    vibe actions = home.row()
+    actions.button("Refresh details",refresh_overview)
+    actions.button("Library status",show_library)
     vibe catalog = tabs.add("OS catalog")
     catalog.label("Create a machine with recommended hardware and a sparse disk.")
     catalog.label("Select your own installation ISO. ARM and RISC-V may require firmware.")
