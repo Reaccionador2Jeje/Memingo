@@ -26,5 +26,112 @@ ritual self_test() {
 }
 
 ritual open_terminal(arguments) {
+    when contains(arguments,"--docker") { drop docker_manager() }
     drop gui.terminal(terminal_profile(), arguments)
+}
+
+
+# Docker management policy; commands are passed as argv, never shell strings.
+vibe docker_ui = {}
+ritual docker_run(args) {
+    vibe binary = process.which("docker")
+    when binary == "" { docker_ui.output.set("Docker CLI not installed."); drop ghost }
+    vibe argv = [binary]
+    vibe i = 0
+    grind i < headcount(args) { push(argv,args[i]); i = i+1 }
+    vibe result = process.run(argv,30)
+    docker_ui.output.set(result.out+"\n"+result.err)
+    when result.ok { docker_ui.status.set("Command completed.") } nah { docker_ui.status.set(result.error) }
+}
+ritual docker_containers() { docker_run(["ps","-a"]) }
+ritual docker_images() { docker_run(["images"]) }
+ritual docker_volumes() { docker_run(["volume","ls"]) }
+ritual docker_networks() { docker_run(["network","ls"]) }
+ritual docker_stats() { docker_run(["stats","--no-stream"]) }
+ritual docker_space() { docker_run(["system","df"]) }
+ritual docker_info() { docker_run(["info"]) }
+ritual docker_contexts() { docker_run(["context","ls"]) }
+ritual docker_target() {
+    vibe target = trim(docker_ui.target.get())
+    when target == "" || starts_with(target,"-") { docker_ui.status.set("Enter a container name or ID."); drop "" }
+    drop target
+}
+ritual docker_action(action) {
+    vibe target = docker_target()
+    when target == "" { drop ghost }
+    when action == "rm" || action == "stop" || action == "restart" {
+        when !gui.confirm("Docker",action+" container "+target+"?") { drop ghost }
+    }
+    docker_run([action,target])
+}
+ritual docker_start() { docker_action("start") }
+ritual docker_stop() { docker_action("stop") }
+ritual docker_restart() { docker_action("restart") }
+ritual docker_pause() { docker_action("pause") }
+ritual docker_resume() { docker_action("unpause") }
+ritual docker_remove() { docker_action("rm") }
+ritual docker_inspect() { docker_action("inspect") }
+ritual docker_logs() {
+    vibe target = docker_target()
+    when target != "" { docker_run(["logs","--tail","200",target]) }
+}
+ritual docker_top() { docker_action("top") }
+ritual docker_ports() { docker_action("port") }
+ritual docker_pull() {
+    vibe image = trim(gui.prompt("Pull image","Image name and tag","alpine:latest"))
+    when image == "" || starts_with(image,"-") { drop ghost }
+    vibe binary = process.which("docker")
+    when binary == "" { docker_ui.status.set("Docker not installed."); drop ghost }
+    vibe job = process.start([binary,"pull",image],storage.app("mingoterm").path("docker-pull.log"))
+    when job.ok { docker_ui.status.set("Pull started. Refresh images when finished.") } nah { docker_ui.status.set(job.error) }
+}
+ritual docker_pull_log() { docker_ui.output.set(storage.app("mingoterm").tail("docker-pull.log")) }
+ritual docker_create() {
+    vibe image = trim(gui.prompt("Create container","Image name and tag","alpine:latest"))
+    when image == "" || starts_with(image,"-") { drop ghost }
+    vibe name = trim(gui.prompt("Create container","Container name","my-container"))
+    when name == "" || starts_with(name,"-") { drop ghost }
+    docker_run(["create","--name",name,image])
+}
+ritual docker_compose() { docker_run(["compose","ls"]) }
+ritual docker_manager() {
+    vibe win = gui.window("MingoTerm - Docker Manager",1000,650)
+    win.minsize(800,500)
+    vibe sides = win.split("horizontal")
+    vibe left = sides[0]
+    vibe right = sides[1]
+    left.label("Docker")
+    left.button("Containers",docker_containers)
+    left.button("Images",docker_images)
+    left.button("Volumes",docker_volumes)
+    left.button("Networks",docker_networks)
+    left.button("Resource usage",docker_stats)
+    left.button("Disk usage",docker_space)
+    left.button("Compose projects",docker_compose)
+    left.button("Contexts",docker_contexts)
+    left.button("Engine information",docker_info)
+    vibe tools = right.group("Container operations")
+    tools.label("Container name or ID")
+    docker_ui.target = tools.entry()
+    vibe row = tools.row()
+    row.button("Start",docker_start)
+    row.button("Stop",docker_stop)
+    row.button("Restart",docker_restart)
+    row.button("Pause",docker_pause)
+    row.button("Resume",docker_resume)
+    row.button("Remove",docker_remove)
+    row = tools.row()
+    row.button("Inspect",docker_inspect)
+    row.button("Logs",docker_logs)
+    row.button("Processes",docker_top)
+    row.button("Ports",docker_ports)
+    vibe images = right.group("Images and creation")
+    row = images.row()
+    row.button("Pull image",docker_pull)
+    row.button("Pull log",docker_pull_log)
+    row.button("Create container",docker_create)
+    docker_ui.output = right.textbox("",based)
+    docker_ui.status = win.label("Ready")
+    docker_containers()
+    win.run()
 }
