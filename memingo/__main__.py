@@ -860,6 +860,7 @@ def _main(argv=None) -> int:
     targets.add_argument("--native", action="store_true", help="Build an OS-native executable with GCC/Clang")
     targets.add_argument("--emit-c", action="store_true", help="Emit validated C11 source for native mode")
     compile_parser.add_argument("--cc", help="C compiler command for native builds")
+    compile_parser.add_argument("--verify-heap", action="store_true", help="Verify native heap balance at exit")
 
     bytecode_parser = subparsers.add_parser("run-bytecode", help="Run a compiled Memingo bundle")
     bytecode_parser.add_argument("--project", type=Path)
@@ -907,6 +908,7 @@ def _main(argv=None) -> int:
     build_parser.add_argument("--native", action="store_true", help="Compile the project's entry to a native binary")
     build_parser.add_argument("--optimize", "--release", action="store_true")
     build_parser.add_argument("--cc", help="Override the C compiler for native builds")
+    build_parser.add_argument("--verify-heap", action="store_true", help="Verify native heap balance at exit")
 
     benchmark_parser = subparsers.add_parser("benchmark", help="Measure the native backend against optional Rust and bytecode")
     benchmark_parser.add_argument("--repeats", type=int, default=3)
@@ -1012,9 +1014,12 @@ def _main(argv=None) -> int:
         if args.source.resolve() == args.output.resolve():
             raise ValueError("Output cannot overwrite the source file")
         source = args.source.read_text(encoding="utf-8")
+        if args.verify_heap and not args.native:
+            raise ValueError("--verify-heap requires --native")
         if args.native:
             from .native import build
-            build(source, args.output, optimize=args.optimize, compiler=args.cc)
+            build(source, args.output, optimize=args.optimize, compiler=args.cc,
+                  verify_heap=args.verify_heap)
             success(f"Compiled native executable: {args.output}")
         elif args.emit_c:
             from .native import emit_c
@@ -1106,6 +1111,8 @@ def _main(argv=None) -> int:
         return 0
     if args.command == "build":
         try:
+            if args.verify_heap and not args.native:
+                raise ValueError("--verify-heap requires --native")
             if args.native:
                 from .native import build
                 from .icons import find_manifest
@@ -1126,7 +1133,7 @@ def _main(argv=None) -> int:
                 if target == entry:
                     raise ValueError("Output cannot overwrite the source file")
                 build(entry.read_text(encoding="utf-8"), target,
-                      optimize=args.optimize, compiler=args.cc)
+                      optimize=args.optimize, compiler=args.cc, verify_heap=args.verify_heap)
                 success(f"Compiled native executable: {target}")
                 return 0
             return build_project(args.directory, args.output)

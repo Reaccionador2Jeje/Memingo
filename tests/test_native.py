@@ -13,12 +13,12 @@ from memingo.native import NativeError, build, emit_c
 class NativeValidationTests(unittest.TestCase):
     def test_rejects_dynamic_or_unsafe_subset(self):
         cases = [
-            'vibe x = [1, 2]',
+            'vibe x = [1, "two"]',
             'ritual f(x) { drop x }',
             'ritual f(x: whole): whole { when x > 0 { drop x } }',
             'vibe a: whole = based',
             'vibe a = 1\na = cringe',
-            'spill 1 / 2',
+            'spill based / 2',
             'spill 9223372036854775808',
             'spill missing',
             'vibe x = 1\nvibe x = 2',
@@ -118,7 +118,7 @@ class NativeExecutionTests(unittest.TestCase):
                 '[package]\nname = "native-app"\nversion = "0.1.0"\nentry = "main.mgo"\n')
             for command in [
                 ["check", "--native", str(root)],
-                ["build", str(root), "--native", "--release"],
+                ["build", str(root), "--native", "--release", "--verify-heap"],
             ]:
                 result = subprocess.run([sys.executable, "-m", "memingo", *command],
                                         text=True, capture_output=True)
@@ -132,7 +132,7 @@ class NativeExecutionTests(unittest.TestCase):
             source = root / "test.mgo"
             source.write_text("spill 42")
             for flags, output in [
-                (["--native", "--optimize"], root / "native"),
+                (["--native", "--optimize", "--verify-heap"], root / "native"),
                 (["--emit-c"], root / "native.c"),
                 ([], root / "test.mgc"),
             ]:

@@ -439,8 +439,10 @@ QEMU guest architectures. See [MingoVM documentation](packages/mingovm/README.md
 
 <img src="branding/mingo-shiba.svg" width="128" alt="Mingo, the Shiba Inu mascot">
 
-The opt-in native compiler turns typed whole/based Memingo into OS executables
-using a C11 backend and a compatible C toolchain, with checked integer operations.
+The opt-in native compiler turns typed Memingo into OS executables using a C11
+backend and a compatible C toolchain. It supports bounded integers, booleans,
+finite floating-point numbers, UTF-8 captions, and reference-counted integer lists.
+Use `--verify-heap` to check managed allocations at normal exit.
 It does not replace bytecode or the MGOA ecosystem. Try
 `memingo compile examples/native/prime.mgo --native --optimize -o prime` or
 `memingo benchmark`. See [Native compiler guide](docs/NATIVE.md) for supported
