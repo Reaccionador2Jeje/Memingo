@@ -434,3 +434,14 @@ remain user-trusted code; launching an app can execute local processes.
 
 **MingoVM** is a native Memingo/bytecode virtual machine manager for six
 QEMU guest architectures. See [MingoVM documentation](packages/mingovm/README.md).
+
+### Experimental Memingo Native
+
+<img src="branding/mingo-shiba.svg" width="128" alt="Mingo, the Shiba Inu mascot">
+
+The opt-in native compiler turns typed whole/based Memingo into OS executables
+using a C11 backend and a compatible C toolchain, with checked integer operations.
+It does not replace bytecode or the MGOA ecosystem. Try
+`memingo compile examples/native/prime.mgo --native --optimize -o prime` or
+`memingo benchmark`. See [Native compiler guide](docs/NATIVE.md) for supported
+syntax and current limitations.

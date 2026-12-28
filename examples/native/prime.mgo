@@ -1,0 +1,18 @@
+# Native typed subset: test primality using only bounded integer arithmetic.
+ritual prime(n: whole): based {
+    when n < 2 { drop cringe }
+    vibe divisor: whole = 2
+    grind divisor * divisor <= n {
+        when n % divisor == 0 { drop cringe }
+        divisor = divisor + 1
+    }
+    drop based
+}
+
+vibe n: whole = 2
+vibe count: whole = 0
+grind n <= 100000 {
+    when prime(n) { count = count + 1 }
+    n = n + 1
+}
+spill count
