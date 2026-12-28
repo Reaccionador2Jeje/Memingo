@@ -27,3 +27,12 @@ Use the same icon in the website, VS Code extension, package manager, CLI launch
 ## Programming language files
 
 Use `memingo-file.svg` for `.mgo` source files. Desktop builds generate platform icon files from the SVG master artwork: Windows `.ico` and macOS `.icns`. The application icon and source-file icon share the gradient code-chat identity.
+
+## Mingo — mascot
+
+`mingo-shiba.svg` is the official mascot candidate for the native compiler:
+an original stylized orange Shiba Inu, cream muzzle, blue neckerchief and
+gold lightning accent. It is inspired by the Shiba breed and meme culture,
+not traced from a Doge photograph. It works independently from the existing
+Memingo code-chat icon, which remains the installed application mark.
+Use on documentation, community banners and compiler announcements.

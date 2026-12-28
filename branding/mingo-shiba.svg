@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
+  <title id="title">Mingo, the Memingo Shiba Inu</title>
+  <desc id="desc">An orange and cream Shiba Inu with a blue coder's neckerchief and a small golden lightning bolt.</desc>
+  <rect x="8" y="8" width="240" height="240" rx="55" fill="#182532"/>
+  <circle cx="128" cy="123" r="97" fill="#263d4a"/>
+  <path d="M72 231c3-33 25-57 56-57s53 24 56 57" fill="#e59244" stroke="#182532" stroke-width="6"/>
+  <path d="M93 194c11 13 22 25 35 25s25-12 36-25l-10 37h-52z" fill="#f9e4b9"/>
+  <path d="M55 103 51 47Q51 33 64 40L100 68q28-9 56 0l36-28q13-7 13 7l-4 56c11 15 16 29 15 45-1 33-34 58-88 58s-87-25-88-58c-1-16 4-30 15-45Z" fill="#e59244" stroke="#182532" stroke-width="7" stroke-linejoin="round"/>
+  <path d="m62 55 4 40 27-21Zm132 0-4 40-27-21Z" fill="#f4b89a"/>
+  <path d="M46 140c12-23 34-29 54-15l28 22 28-22c20-14 42-8 54 15-2 38-35 58-82 58s-80-20-82-58Z" fill="#fff0d0"/>
+  <path d="M70 111q9-10 22-5m72 0q13-5 22 5" stroke="#633a2e" stroke-width="5" fill="none" stroke-linecap="round"/>
+  <ellipse cx="86" cy="127" rx="9" ry="12" fill="#182532"/>
+  <ellipse cx="170" cy="127" rx="9" ry="12" fill="#182532"/>
+  <circle cx="89" cy="123" r="3" fill="#fff"/>
+  <circle cx="173" cy="123" r="3" fill="#fff"/>
+  <path d="M114 146q14-9 28 0 4 5-14 15-18-10-14-15Z" fill="#182532"/>
+  <path d="M109 166q10 11 19 2 9 9 19-2" fill="none" stroke="#182532" stroke-width="4" stroke-linecap="round"/>
+  <path d="m78 187 50 16 49-16-10 22-39 25-37-23Z" fill="#238fc4" stroke="#182532" stroke-width="5" stroke-linejoin="round"/>
+  <path d="m131 204-12 14 10-1-3 10 15-17-11 1Z" fill="#ffcf3a"/>
+  <path d="m198 14-15 24 13-3-4 22 26-33-15 3 5-13Z" fill="#ffcf3a" stroke="#182532" stroke-width="3" stroke-linejoin="round"/>
+</svg>

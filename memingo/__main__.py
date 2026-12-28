@@ -852,10 +852,15 @@ def _main(argv=None) -> int:
     run_parser.add_argument("path", nargs="?", default=None)
     run_parser.add_argument("program_arguments", nargs=argparse.REMAINDER, help="Arguments passed to program_args()")
 
-    compile_parser = subparsers.add_parser("compile", help="Compile Memingo source to portable bytecode")
+    compile_parser = subparsers.add_parser("compile", help="Compile to portable bytecode or an experimental native executable")
     compile_parser.add_argument("source", type=Path)
     compile_parser.add_argument("-o", "--output", type=Path, required=True)
     compile_parser.add_argument("--optimize", action="store_true")
+    targets = compile_parser.add_mutually_exclusive_group()
+    targets.add_argument("--native", action="store_true", help="Build an OS-native executable with GCC/Clang")
+    targets.add_argument("--emit-c", action="store_true", help="Emit validated C11 source for native mode")
+    compile_parser.add_argument("--cc", help="C compiler command for native builds")
+    compile_parser.add_argument("--verify-heap", action="store_true", help="Verify native heap balance at exit")
 
     bytecode_parser = subparsers.add_parser("run-bytecode", help="Run a compiled Memingo bundle")
     bytecode_parser.add_argument("--project", type=Path)
@@ -877,7 +882,9 @@ def _main(argv=None) -> int:
 
     check_parser = subparsers.add_parser("check", help="Parse Memingo files without running them")
     check_parser.add_argument("paths", nargs="*", default=["."], help="Files or directories to check")
-    check_parser.add_argument("--syntax-only", action="store_true", help="Only parse syntax; skip semantic analysis")
+    check_modes = check_parser.add_mutually_exclusive_group()
+    check_modes.add_argument("--syntax-only", action="store_true", help="Only parse syntax; skip semantic analysis")
+    check_modes.add_argument("--native", action="store_true", help="Check the experimental native typed subset")
 
     stats_parser = subparsers.add_parser("stats", help="Summarize Memingo source files in a project")
     stats_parser.add_argument("directory", nargs="?", default=".")
@@ -898,6 +905,14 @@ def _main(argv=None) -> int:
     build_parser = subparsers.add_parser("build", help="Build a project archive")
     build_parser.add_argument("directory", nargs="?", default=".")
     build_parser.add_argument("-o", "--output", default="dist")
+    build_parser.add_argument("--native", action="store_true", help="Compile the project's entry to a native binary")
+    build_parser.add_argument("--optimize", "--release", action="store_true")
+    build_parser.add_argument("--cc", help="Override the C compiler for native builds")
+    build_parser.add_argument("--verify-heap", action="store_true", help="Verify native heap balance at exit")
+
+    benchmark_parser = subparsers.add_parser("benchmark", help="Measure the native backend against optional Rust and bytecode")
+    benchmark_parser.add_argument("--repeats", type=int, default=3)
+    benchmark_parser.add_argument("--vm", action="store_true", help="Include the portable bytecode VM (slower)")
 
     icon_parser = subparsers.add_parser("icon", help="Validate or compile graphical app icons")
     icon_parser.add_argument("action", choices=["check", "build"])
@@ -996,9 +1011,26 @@ def _main(argv=None) -> int:
             return run_file(args.path, arguments)
         return run_project(".", arguments)
     if args.command == "compile":
-        from .bundle import build
-        build(args.source.read_text(encoding="utf-8"), args.output, args.optimize)
-        success(f"Compiled bytecode: {args.output}")
+        if args.source.resolve() == args.output.resolve():
+            raise ValueError("Output cannot overwrite the source file")
+        source = args.source.read_text(encoding="utf-8")
+        if args.verify_heap and not args.native:
+            raise ValueError("--verify-heap requires --native")
+        if args.native:
+            from .native import build
+            build(source, args.output, optimize=args.optimize, compiler=args.cc,
+                  verify_heap=args.verify_heap)
+            success(f"Compiled native executable: {args.output}")
+        elif args.emit_c:
+            from .native import emit_c
+            code = emit_c(source)
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text(code, encoding="utf-8")
+            success(f"Generated C11: {args.output}")
+        else:
+            from .bundle import build
+            build(source, args.output, args.optimize)
+            success(f"Compiled bytecode: {args.output}")
         return 0
     if args.command == "run-bytecode":
         from .bundle import run
@@ -1024,6 +1056,23 @@ def _main(argv=None) -> int:
     if args.command == "eval":
         return run_source(" ".join(args.code), args.project)
     if args.command == "check":
+        if args.native:
+            from .native import emit_c, NativeError
+            failed = False
+            for path in args.paths:
+                target = Path(path)
+                sources = sorted(target.rglob("*.mgo")) if target.is_dir() else [target]
+                if not sources:
+                    error(f"No .mgo files: {path}")
+                    failed = True
+                for source in sources:
+                    try:
+                        emit_c(source.read_text(encoding="utf-8"))
+                        success(f"Native check: {source}")
+                    except (NativeError, LexerError, ParseError, OSError, UnicodeError) as exc:
+                        error(f"{source}: {exc}")
+                        failed = True
+            return int(failed)
         return check_sources(args.paths, syntax_only=args.syntax_only)
     if args.command == "lsp":
         return run_language_server()
@@ -1056,8 +1105,37 @@ def _main(argv=None) -> int:
         except (FileNotFoundError, OSError, ValueError) as exception:
             error(f"Memingo dev error: {exception}")
             return 1
+    if args.command == "benchmark":
+        from .benchmark import run_benchmark
+        run_benchmark(args.repeats, args.vm)
+        return 0
     if args.command == "build":
         try:
+            if args.verify_heap and not args.native:
+                raise ValueError("--verify-heap requires --native")
+            if args.native:
+                from .native import build
+                from .icons import find_manifest
+                from .mgoa import _validate_package_name
+                root, manifest = find_manifest(args.directory)
+                if not manifest:
+                    raise ValueError("Native project build requires memingo.toml")
+                package = manifest.get("package", {})
+                relative = package.get("entry", "main.mgo")
+                if not isinstance(relative, str) or not relative.strip():
+                    raise ValueError("Invalid project entry")
+                entry = (root / relative).resolve()
+                if root not in entry.parents:
+                    raise ValueError("Package entry must stay inside the project")
+                name = _validate_package_name(package.get("name", "memingo-app"))
+                suffix = ".exe" if os.name == "nt" else ""
+                target = (root / args.output / (name + suffix)).resolve()
+                if target == entry:
+                    raise ValueError("Output cannot overwrite the source file")
+                build(entry.read_text(encoding="utf-8"), target,
+                      optimize=args.optimize, compiler=args.cc, verify_heap=args.verify_heap)
+                success(f"Compiled native executable: {target}")
+                return 0
             return build_project(args.directory, args.output)
         except (FileNotFoundError, OSError, ValueError) as exception:
             error(f"Memingo build error: {exception}")

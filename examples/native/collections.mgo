@@ -1,0 +1,25 @@
+# Native values: UTF-8 captions, reference-counted list storage and doubles.
+ritual greeting(name: caption): caption {
+    drop "¡Hola, " + name + "!"
+}
+
+ritual squares(count: whole): list {
+    vibe values: list = []
+    vibe i: whole = 0
+    grind i < count {
+        push(values, i * i)
+        i = i + 1
+    }
+    drop values
+}
+
+vibe message: caption = greeting("Mingo 🐕")
+spill message
+spill headcount(message)
+vibe numbers: list = squares(6)
+spill numbers
+spill sum(numbers)
+spill numbers[-1]
+vibe average: party = sum(numbers) / headcount(numbers)
+spill average
+spill reverse(slice(numbers, 1, 4))
