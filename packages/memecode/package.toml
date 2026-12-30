@@ -1,0 +1,13 @@
+[package]
+name = "memecode"
+type = "application"
+entry = "main.mgo"
+version = "0.1.0"
+description = "Coding assistant with project sessions, parallel reviews and Git patch preview"
+license = "Apache-2.0"
+homepage = "https://github.com/Reaccionador2Jeje/Memingo/tree/main/packages/memecode"
+
+[dependencies]
+
+[executables]
+memecode = "main.mgo"

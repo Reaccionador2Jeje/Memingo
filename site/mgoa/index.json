@@ -354,6 +354,25 @@
         },
         "license": "BSD-3-Clause",
         "homepage": "https://github.com/Reaccionador2Jeje/Memingo"
+      },
+      "memecode": {
+        "type": "application",
+        "executables": {
+          "memecode": "main.mgo"
+        },
+        "description": "Coding assistant with project sessions, parallel reviews and Git patch preview",
+        "latest": "0.1.0",
+        "versions": {
+          "0.1.0": {
+            "archive": "https://reaccionador2jeje.github.io/Memingo/mgoa/packages/memecode-0.1.0.zip",
+            "sha256": "5adf63e91f2c52c4a235cf22fe0690ba1b00c8a89bde4644695e6b5745c57c48",
+            "executables": {
+              "memecode": "main.mgo"
+            }
+          }
+        },
+        "license": "Apache-2.0",
+        "homepage": "https://github.com/Reaccionador2Jeje/Memingo/tree/main/packages/memecode"
       }
     }
   }
