@@ -88,7 +88,7 @@ ritual validate(p) {
     when p.ram < 128 || p.ram > 32768 { drop "RAM must be 128–32768 MiB." }
     when p.cores < 1 || p.cores > 32 { drop "vCPU count must be 1–32." }
     when !contains(["auto","kvm","tcg"], p.accel) { drop "Invalid accelerator." }
-    when !contains(["qcow2","raw"], p.format) { drop "Invalid disk format." }
+    when !contains(["qcow2","raw","vmdk","vdi"], p.format) { drop "Invalid disk format." }
     when !contains(["disk","iso"], p.boot) { drop "Invalid boot order." }
     when !contains(["gtk","sdl","none"], p.display) { drop "Invalid display." }
     drop ""
@@ -148,7 +148,7 @@ ritual self_test() {
     vibe p = new_profile("Test", "012345abcdef")
     p.disk = "/tmp/a,b.qcow2"
     vibe args = build_argv(p,"qemu-system-x86_64","tcg","/tmp/test.sock")
-    drop validate(p) == "" && contains(args,"file=/tmp/a,,b.qcow2,format=qcow2,if=virtio") && acceleration(p,"x86_64",based) == "kvm" && acceleration(p,"aarch64",based) == "tcg" && headcount(keys(architectures)) == 6 && numeric(" 2048 ",0) == 2048 && numeric("12x",0) == 0
+    drop validate(p) == "" && contains(args,"file=/tmp/a,,b.qcow2,format=qcow2,if=virtio") && acceleration(p,"x86_64",based) == "kvm" && acceleration(p,"aarch64",based) == "tcg" && headcount(keys(architectures)) == 6 && headcount(keys(templates)) == 12 && validate(template_profile("Debian minimal","012345abcdef")) == "" && numeric(" 2048 ",0) == 2048 && numeric("12x",0) == 0
 }
 
 # QMP framing. No QEMU-specific Python code is used by MingoVM.
@@ -263,6 +263,7 @@ ritual select_machine(index) {
     ui.boot.set(p.boot)
     ui.display.set(p.display)
     ui.logs.set(datastore.tail(vm_log(p)))
+    refresh_overview()
     message(p.name + " — " + label_state(p))
 }
 
@@ -293,6 +294,7 @@ ritual save_machine() {
     profiles[selected] = p
     when !persist() { profiles[selected] = old; drop cringe }
     refresh()
+    refresh_overview()
     message("Saved " + p.name)
     drop based
 }
@@ -344,7 +346,17 @@ ritual remove_machine() {
     when headcount(profiles) > 0 { select_index(0) } nah { message("No virtual machines. Click New.") }
 }
 
-ritual choose_disk() { vibe p = gui.open_file(); when p != "" { ui.disk.set(p); ui.format.set("qcow2") } }
+ritual choose_disk() {
+    vibe p = gui.open_file()
+    when p != "" {
+        ui.disk.set(p)
+        when ends_with(lower(p),".raw") || ends_with(lower(p),".img") { ui.format.set("raw") } nah {
+            when ends_with(lower(p),".vmdk") { ui.format.set("vmdk") } nah {
+                when ends_with(lower(p),".vdi") { ui.format.set("vdi") } nah { ui.format.set("qcow2") }
+            }
+        }
+    }
+}
 ritual choose_iso() { vibe p = gui.open_file(); when p != "" { ui.iso.set(p); ui.boot.set("iso") } }
 ritual choose_firmware() { vibe p = gui.open_file(); when p != "" { ui.firmware.set(p) } }
 ritual choose_kernel() { vibe p = gui.open_file(); when p != "" { ui.kernel.set(p) } }
@@ -480,7 +492,7 @@ ritual snapshot(operation) {
         when operation == "restore" {
             when !gui.confirm("Restore snapshot","Restore "+name+"? Later disk changes will be lost.") { drop ghost }
             push(args,"-a")
-        } nah { push(args,"-c") }
+        } nah { when operation == "delete" { when !gui.confirm("Delete snapshot","Delete "+name+"?") { drop ghost }; push(args,"-d") } nah { push(args,"-c") } }
         push(args,name)
     }
     push(args,p.disk)
@@ -489,6 +501,7 @@ ritual snapshot(operation) {
     when r.ok { message("Snapshot operation completed.") } nah { message(r.error) }
 }
 
+ritual delete_snapshot() { snapshot("delete") }
 ritual list_snapshots() { snapshot("list") }
 ritual create_snapshot() { snapshot("create") }
 ritual restore_snapshot() { snapshot("restore") }
@@ -512,6 +525,7 @@ ritual doctor() {
 ritual show_doctor() { ui.logs.set(doctor()); message("Host and QEMU diagnostics updated.") }
 
 ritual tick() {
+    check_downloads()
     vibe p = selected_profile()
     when p != ghost && host.exists(vm_socket(p)) {
         vibe reply = qmp(vm_socket(p),"query-status",{})
@@ -522,6 +536,7 @@ ritual tick() {
 }
 
 ritual close_manager() {
+    when headcount(keys(downloads)) > 0 { message("Wait for active installer downloads to finish before closing."); drop ghost }
     vibe count = 0
     vibe i = 0
     grind i < headcount(profiles) {
@@ -542,28 +557,214 @@ ritual file_field(container, label, action) {
     drop entry
 }
 
+
+vibe templates = {
+    "Alpine Linux": {arch:"x86_64",ram:256,cores:1,size:4},
+    "Debian minimal": {arch:"x86_64",ram:512,cores:1,size:8},
+    "Debian XFCE": {arch:"x86_64",ram:1024,cores:2,size:16},
+    "Tiny Core Linux": {arch:"i386",ram:128,cores:1,size:2},
+    "antiX": {arch:"x86_64",ram:768,cores:1,size:10},
+    "FreeDOS": {arch:"i386",ram:128,cores:1,size:1},
+    "Ubuntu Server": {arch:"x86_64",ram:1024,cores:2,size:16},
+    "Arch Linux": {arch:"x86_64",ram:1024,cores:2,size:16},
+    "Windows XP": {arch:"i386",ram:512,cores:1,size:10},
+    "Windows 7": {arch:"x86_64",ram:1536,cores:2,size:32},
+    "Debian ARM64": {arch:"aarch64",ram:1024,cores:2,size:16},
+    "Linux RISC-V": {arch:"riscv64",ram:1024,cores:2,size:16}
+}
+ritual template_profile(name,id) {
+    vibe t = templates[name]
+    vibe p = new_profile(name,id)
+    p.arch = t.arch
+    p.ram = t.ram
+    p.cores = t.cores
+    drop p
+}
+ritual install_template() {
+    when headcount(profiles) >= 250 { message("Machine library limit reached."); drop ghost }
+    vibe name = ui.template.get()
+    when !contains(keys(templates),name) { message("Choose a template."); drop ghost }
+    vibe t = templates[name]
+    vibe iso = gui.open_file()
+    when iso == "" { message("No installation media selected."); drop ghost }
+    when !host.is_file(iso) { message("Installation media not found."); drop ghost }
+    vibe tool = process.which("qemu-img")
+    when tool == "" { message("Install qemu-utils first."); drop ghost }
+    vibe id = slice(replace(uuid(),"-",""),0,12)
+    vibe p = template_profile(name,id)
+    p.iso = iso
+    p.boot = "iso"
+    p.disk = datastore.path(id+".qcow2")
+    when host.exists(p.disk) { message("Disk path already exists."); drop ghost }
+    vibe err = validate(p)
+    when err != "" { message(err); drop ghost }
+    when !gui.confirm("Create machine",name+" | RAM "+p.ram+" MiB | sparse disk "+t.size+" GiB. Continue?") { drop ghost }
+    vibe made = process.run([tool,"create","-f","qcow2",p.disk,""+t.size+"G"],30)
+    when !made.ok { message(made.error); drop ghost }
+    push(profiles,p)
+    when !persist() { profiles = slice(profiles,0,headcount(profiles)-1); message("Profile not saved. Disk retained: "+p.disk); drop ghost }
+    refresh()
+    select_index(headcount(profiles)-1)
+    message("Machine ready for installation. Click Start.")
+}
+
+
+ritual clone_disk_machine() {
+    vibe old = selected_profile()
+    when old == ghost || active(old) { message("Select a powered-off machine."); drop ghost }
+    when headcount(profiles) >= 250 { message("Machine library limit reached."); drop ghost }
+    when old.disk == "" || !host.is_file(old.disk) || disk_in_use(old) { message("Select an available virtual disk."); drop ghost }
+    vibe tool = process.which("qemu-img")
+    when tool == "" { message("Install qemu-utils."); drop ghost }
+    vibe p = json_parse(json_stringify(old))
+    p.id = slice(replace(uuid(),"-",""),0,12)
+    p.name = slice(old.name+" clone",0,80)
+    p.disk = datastore.path(p.id+".qcow2")
+    p.format = "qcow2"
+    when host.exists(p.disk) { message("Destination already exists."); drop ghost }
+    when !gui.confirm("Clone virtual machine","Create an independent copy of "+old.name+"? Large disks may take several minutes.") { drop ghost }
+    vibe r = process.run([tool,"convert","-f",old.format,"-O","qcow2",old.disk,p.disk],600)
+    when !r.ok { message("Clone failed: "+r.error+"; partial disk may remain at "+p.disk); drop ghost }
+    push(profiles,p)
+    when !persist() { profiles = slice(profiles,0,headcount(profiles)-1); message("Clone disk retained at "+p.disk); drop ghost }
+    refresh()
+    select_index(headcount(profiles)-1)
+    message("Independent machine cloned.")
+}
+ritual inspect_disk() {
+    vibe p = selected_profile()
+    when p == ghost || p.disk == "" || !host.is_file(p.disk) { message("Select a machine with a disk."); drop ghost }
+    when active(p) || disk_in_use(p) { message("Power off the machine before inspecting its disk."); drop ghost }
+    vibe tool = process.which("qemu-img")
+    when tool == "" { message("Install qemu-utils."); drop ghost }
+    vibe r = process.run([tool,"info","-f",p.format,"--output=json",p.disk],30)
+    ui.logs.set(r.out+"\n"+r.err)
+    when r.ok { message("Disk information available in Diagnostics / Logs.") } nah { message(r.error) }
+}
+ritual eject_iso() {
+    vibe p = selected_profile()
+    when p == ghost || active(p) { message("Power off the machine first."); drop ghost }
+    ui.iso.set("")
+    ui.boot.set("disk")
+    save_machine()
+}
+
+
+# Download official installer media into the managed library. No shell expansion.
+vibe download_urls = {
+    "Tiny Core Linux": "https://tinycorelinux.net/16.x/x86/release/Core-current.iso",
+    "FreeDOS": "https://www.ibiblio.org/pub/micro/pc-stuff/freedos/files/distributions/1.4/official/FD14-LiveCD.zip",
+    "Debian minimal": "https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/",
+    "Alpine Linux": "https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/x86_64/"
+}
+vibe downloads = {}
+ritual download_media() {
+    vibe url = trim(gui.prompt("Download installer","Direct HTTPS ISO URL from the OS publisher","https://"))
+    when !starts_with(url,"https://") || !ends_with(lower(url),".iso") { message("Enter a direct HTTPS ISO URL."); drop ghost }
+    vibe tool = process.which("curl")
+    when tool == "" { message("Install curl first."); drop ghost }
+    vibe id = slice(replace(uuid(),"-",""),0,12)
+    vibe path = datastore.path(id+".iso")
+    when host.exists(path) { message("Destination already exists."); drop ghost }
+    when !gui.confirm("Download installer","Download "+url+"? Check publisher and available disk space first.") { drop ghost }
+    vibe proc = process.start([tool,"--fail","--location","--proto","=https","--proto-redir","=https","--connect-timeout","20","--max-time","7200","--output",path,url],datastore.path(id+".download.log"))
+    when !proc.ok { message(proc.error); drop ghost }
+    downloads[id] = {handle:proc,path:path}
+    message("Downloading installer in background: "+path)
+}
+ritual check_downloads() {
+    vibe ids = keys(downloads)
+    vibe i = 0
+    grind i < headcount(ids) {
+        vibe id = ids[i]
+        vibe job = downloads[id]
+        when !job.handle.running() {
+            vibe code = job.handle.poll()
+            when code == 0 { message("Download complete. Select ISO at "+job.path+" after verifying publisher checksum.") } nah { message("Download failed. Do not use partial file: "+job.path) }
+            delete_key(downloads,id)
+        }
+        i = i+1
+    }
+}
+ritual show_sources() {
+    vibe name = ui.template.get()
+    when contains(keys(download_urls),name) { message(download_urls[name]); ui.logs.set(download_urls[name]) } nah { message("Use the official OS publisher download page.") }
+}
+
+
+ritual overview(p) {
+    vibe text = p.name+"\n\nArchitecture: "+p.arch+"\nState: "+label_state(p)
+    text = text+"\n\nSYSTEM\nMemory: "+p.ram+" MiB\nProcessors: "+p.cores+"\nAcceleration: "+p.accel
+    text = text+"\n\nSTORAGE\nFormat: "+p.format+"\nDisk: "+p.disk+"\nOptical media: "+p.iso+"\nBoot: "+p.boot
+    text = text+"\n\nDEVICES\nDisplay: "+p.display+"\nNetworking: "+p.network+"\nFirmware: "+p.firmware
+    drop text
+}
+ritual refresh_overview() {
+    vibe p = selected_profile()
+    when p == ghost { ui.summary.set("No machine selected. Create a machine or use the OS catalog."); drop ghost }
+    ui.summary.set(overview(p))
+}
+ritual search_machine() {
+    vibe term = lower(trim(ui.search.get()))
+    vibe i = 0
+    grind i < headcount(profiles) {
+        when contains(lower(profiles[i].name),term) { select_index(i); drop ghost }
+        i = i+1
+    }
+    message("No matching machine.")
+}
+ritual show_library() {
+    vibe count = 0
+    vibe i = 0
+    grind i < headcount(profiles) {
+        when active(profiles[i]) { count = count+1 }
+        i = i+1
+    }
+    message("Library: "+headcount(profiles)+" machines | "+count+" active")
+}
+
 ritual show_window() {
-    ui.win = gui.window("MingoVM — Virtual Machine Manager",1080,720)
+    ui.win = gui.window("MingoVM — Virtual Machine Manager",1180,760)
     ui.win.minsize(880,610)
+    ui.win.label("MingoVM | Virtual Machine Manager")
     vibe bar = ui.win.row()
     bar.button("New",add_machine)
     bar.button("Duplicate",duplicate_machine)
     bar.button("Remove",remove_machine)
     bar.button("Save",save_machine)
-    bar.button("Start",start_machine)
-    bar.button("Pause",pause_vm)
-    bar.button("Resume",resume_vm)
-    bar.button("Shutdown",shutdown_vm)
-    bar.button("Reset",restart_vm)
-    bar.button("Power off",poweroff_vm)
+    vibe controls = ui.win.row()
+    controls.button("Start",start_machine)
+    controls.button("Pause",pause_vm)
+    controls.button("Resume",resume_vm)
+    controls.button("Shutdown",shutdown_vm)
+    controls.button("Reset",restart_vm)
+    controls.button("Power off",poweroff_vm)
     vibe sides = ui.win.split("horizontal")
     vibe left = sides[0]
     vibe right = sides[1]
     left.label("Virtual machines")
+    vibe searchrow = left.row()
+    ui.search = searchrow.entry("",18)
+    searchrow.button("Find",search_machine)
     ui.table = left.table(["Name","Architecture","State"],select_machine,[145,85,95])
-    left.button("Query VM status",query_vm)
-    left.button("Host diagnostics",show_doctor)
+    left.button("Refresh status",query_vm)
+    vibe library = left.group("Machine tools")
+    library.button("Clone with disk…",clone_disk_machine)
+    library.button("Host diagnostics",show_doctor)
     vibe tabs = right.tabs()
+    vibe home = tabs.add("Overview")
+    home.label("Machine details")
+    ui.summary = home.textbox("Create a virtual machine to get started.",based)
+    vibe actions = home.row()
+    actions.button("Refresh details",refresh_overview)
+    actions.button("Library status",show_library)
+    vibe catalog = tabs.add("OS catalog")
+    catalog.label("Create a machine with recommended hardware and a sparse disk.")
+    catalog.label("Select your own installation ISO. ARM and RISC-V may require firmware.")
+    ui.template = catalog.combo(keys(templates),"Debian minimal")
+    catalog.button("Create from installation media…",install_template)
+    catalog.button("Official download source",show_sources)
+    catalog.button("Download ISO in background…",download_media)
     vibe general = tabs.add("Hardware")
     vibe identity = general.group("Machine")
     identity.label("Name")
@@ -588,15 +789,18 @@ ritual show_window() {
     ui.disk = file_field(disks,"Disk",choose_disk)
     r = disks.row()
     r.label("Format")
-    ui.format = r.combo(["qcow2","raw"],"qcow2",10)
+    ui.format = r.combo(["qcow2","raw","vmdk","vdi"],"qcow2",10)
     r.button("Create QCOW2…",create_disk)
     ui.iso = file_field(disks,"ISO",choose_iso)
+    r = disks.row()
+    r.button("Inspect disk",inspect_disk)
+    r.button("Eject ISO",eject_iso)
     r = disks.row()
     r.label("Boot order (x86)")
     ui.boot = r.combo(["disk","iso"],"disk",10)
     vibe snapshots = disks.group("Offline QCOW2 snapshots")
     r = snapshots.row()
-    r.button("List",list_snapshots); r.button("Create…",create_snapshot); r.button("Restore…",restore_snapshot)
+    r.button("List",list_snapshots); r.button("Create…",create_snapshot); r.button("Restore…",restore_snapshot); r.button("Delete…",delete_snapshot)
     vibe boot = tabs.add("Firmware / Kernel")
     boot.label("Optional architecture-specific firmware and direct Linux boot.")
     ui.firmware = file_field(boot,"Firmware",choose_firmware)
